@@ -3,8 +3,9 @@ import hmac
 import hashlib
 import json
 import os
-from fastapi import APIRouter, Depends, HTTPException, status, Request, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, Request, BackgroundTasks, Body, Header
 from sqlalchemy.orm import Session
+from typing import Any, Dict, Optional
 from uuid import UUID
 
 from app.core.database import get_db, SessionLocal
@@ -124,11 +125,14 @@ def get_webhook_logs(
 
 
 @router.post("/{source_id}", status_code=status.HTTP_202_ACCEPTED)
-async def receive_webhook(
+def receive_webhook(
     source_id: UUID,
-    request: Request,
     background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    payload: Dict[str, Any] = Body(default={}),
+    x_signature: Optional[str] = Header(default=None),
+    x_hub_signature_256: Optional[str] = Header(default=None),
+    x_hub_signature: Optional[str] = Header(default=None),
 ):
     """Universal webhook receiver for all incoming lead sources with signature verification"""
     source = db.query(LeadSource).filter(LeadSource.id == source_id).first()
@@ -137,27 +141,12 @@ async def receive_webhook(
         
     if not source.is_active or source.status == "Disconnected":
         raise HTTPException(status_code=400, detail="Lead source is disabled or disconnected")
-    
-    body_bytes = await request.body()
-    
-    # Try to parse payload
-    try:
-        payload = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
-    except Exception as e:
-        log = WebhookLog(source_id=source_id, payload={}, status="Failed", error_message="Invalid JSON payload")
-        db.add(log)
-        db.commit()
-        raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
     # Verify signature if webhook_secret is configured
     if source.auth_config and isinstance(source.auth_config, dict):
         webhook_secret = source.auth_config.get("webhook_secret")
         if webhook_secret:
-            signature = (
-                request.headers.get("X-Signature") or 
-                request.headers.get("X-Hub-Signature-256") or 
-                request.headers.get("X-Hub-Signature")
-            )
+            signature = x_signature or x_hub_signature_256 or x_hub_signature
             if not signature:
                 log = WebhookLog(source_id=source_id, payload=payload, status="Failed", error_message="Missing signature headers")
                 db.add(log)
@@ -166,7 +155,8 @@ async def receive_webhook(
                 
             if signature.startswith("sha256="):
                 signature = signature[7:]
-                
+
+            body_bytes = json.dumps(payload, separators=(',', ':')).encode('utf-8')
             computed = hmac.new(
                 webhook_secret.encode('utf-8'),
                 body_bytes,
