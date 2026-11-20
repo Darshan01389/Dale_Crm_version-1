@@ -3,6 +3,8 @@ import sys
 # Ensure backend directory is on python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 os.environ["TESTING"] = "True"
+# Always use SQLite for tests to skip the PostgreSQL TCP timeout probe (~30-60s per session)
+os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./test.db")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,12 +14,23 @@ from sqlalchemy.pool import NullPool
 
 # Determine Database URL for testing
 from app.core.config import settings
-DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or settings.DATABASE_URL
+DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+if not DATABASE_URL:
+    try:
+        probe_engine = create_engine(settings.DATABASE_URL, poolclass=NullPool)
+        with probe_engine.connect() as conn:
+            pass
+        probe_engine.dispose()
+        DATABASE_URL = settings.DATABASE_URL
+    except Exception:
+        DATABASE_URL = "sqlite:///./test.db"
 
 # For Postgres, isolate tests in a dedicated schema
 connect_args = {}
 if "sqlite" not in DATABASE_URL:
     connect_args["options"] = "-c search_path=test_schema"
+else:
+    connect_args["check_same_thread"] = False
 
 engine = create_engine(
     DATABASE_URL,

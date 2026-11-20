@@ -32,6 +32,10 @@ class AcousticFeatureExtractor:
         Loads audio from file_path and extracts acoustic features.
         Returns dictionary matching AcousticFeatures DB schema.
         """
+        import os
+        if not os.path.exists(file_path):
+            return self._fallback_features(f"File not found: {file_path}")
+
         start_time = time.time()
         try:
             import librosa

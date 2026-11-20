@@ -30,3 +30,16 @@ from .research_extension import (
     AnnotationLabel,
     DecisionGateConfig,
 )
+from .intelligence import (
+    CustomerInteraction,
+    LeadPrediction,
+    LeadPriorityHistory,
+    ConversationInsight,
+    AgentTask,
+    AgentAction,
+    ActionApproval,
+    AuditLog,
+    ModelVersion,
+    ModelEvaluation,
+    UserFeedback,
+)

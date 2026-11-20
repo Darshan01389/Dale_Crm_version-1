@@ -102,6 +102,8 @@ const SuperAdminLeadSources = React.lazy(() => import('./pages/SuperAdminLeadSou
 
 const SuperAdminCommunity = React.lazy(() => import('./pages/SuperAdminCommunity'));
 
+const IntelligenceHub = React.lazy(() => import('./pages/IntelligenceHub'));
+
 
 
 // mobile detection hook
@@ -335,6 +337,8 @@ const App = () => {
         {protected_route('/inbox',       GlobalInbox,     ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
         {protected_route('/leads',       Leads,           ['Sales Rep', 'Sales', 'Team Lead', 'Manager'])}
+
+        {protected_route('/intelligence', IntelligenceHub, ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
         {protected_route('/today',       Today,           ['Sales Rep', 'Sales', 'Team Lead', 'Manager'])}
 

@@ -38,15 +38,21 @@ from slowapi import _rate_limit_exceeded_handler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from app.jobs.scheduler import shutdown_scheduler, start_scheduler
-    from app.ml.predictor import warm_ml_models
+    if not os.environ.get("TESTING"):
+        from app.jobs.scheduler import shutdown_scheduler, start_scheduler
+        from app.ml.predictor import warm_ml_models
 
-    warm_ml_models()
-    start_scheduler()
+        warm_ml_models()
+        start_scheduler()
     try:
         yield
     finally:
-        shutdown_scheduler()
+        if not os.environ.get("TESTING"):
+            try:
+                from app.jobs.scheduler import shutdown_scheduler
+                shutdown_scheduler()
+            except Exception:
+                pass
 
 
 app = FastAPI(
@@ -85,27 +91,28 @@ from app.models import (
 Base.metadata.create_all(bind=engine)
 
 # Raw SQL migration to add join_code columns in PostgreSQL
-with engine.begin() as conn:
-    try:
-        conn.execute(text("ALTER TABLE companies ADD COLUMN IF NOT EXISTS join_code VARCHAR(10)"))
-    except Exception as e:
-        print(f"Migration error for companies join_code: {e}")
-    try:
-        conn.execute(text("ALTER TABLE teams ADD COLUMN IF NOT EXISTS join_code VARCHAR(10)"))
-    except Exception as e:
-        print(f"Migration error for teams join_code: {e}")
-    try:
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id)"))
-    except Exception as e:
-        print(f"Migration error for users company_id: {e}")
-    try:
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS company_banned BOOLEAN DEFAULT FALSE"))
-    except Exception as e:
-        print(f"Migration error for users company_banned: {e}")
-    try:
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_team_ids VARCHAR DEFAULT ''"))
-    except Exception as e:
-        print(f"Migration error for users banned_team_ids: {e}")
+if "postgres" in str(engine.url):
+    with engine.begin() as conn:
+        try:
+            conn.execute(text("ALTER TABLE companies ADD COLUMN IF NOT EXISTS join_code VARCHAR(10)"))
+        except Exception as e:
+            print(f"Migration error for companies join_code: {e}")
+        try:
+            conn.execute(text("ALTER TABLE teams ADD COLUMN IF NOT EXISTS join_code VARCHAR(10)"))
+        except Exception as e:
+            print(f"Migration error for teams join_code: {e}")
+        try:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id)"))
+        except Exception as e:
+            print(f"Migration error for users company_id: {e}")
+        try:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS company_banned BOOLEAN DEFAULT FALSE"))
+        except Exception as e:
+            print(f"Migration error for users company_banned: {e}")
+        try:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_team_ids VARCHAR DEFAULT ''"))
+        except Exception as e:
+            print(f"Migration error for users banned_team_ids: {e}")
 
 from app.routes.auth import router as auth_router
 from app.routes.leads import router as lead_router
@@ -133,6 +140,7 @@ from app.routes.calendar import router as calendar_router
 from app.routes.superadmin import router as superadmin_router
 from app.routes.research_audit import router as research_audit_router
 from app.routes.dalelq_routes import router as dalelq_router
+from app.routes.intelligence_routes import router as intelligence_router
 
 ALL_ROUTERS = [
     auth_router, superadmin_router, user_router, lead_router, voice_router,
@@ -140,7 +148,8 @@ ALL_ROUTERS = [
     pipeline_router, analytics_router, team_router, ai_router, chatbot_router,
     whatsapp_router, task_router, forum_router, lead_source_router,
     webhook_router, event_router, automation_router, billing_router,
-    system_router, calendar_router, research_audit_router, dalelq_router
+    system_router, calendar_router, research_audit_router, dalelq_router,
+    intelligence_router
 ]
 
 for r in ALL_ROUTERS:
