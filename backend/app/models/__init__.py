@@ -43,3 +43,5 @@ from .intelligence import (
     ModelEvaluation,
     UserFeedback,
 )
+from .rejected_lead import RejectedLead
+from .domain_schema import DomainSchemaConfig

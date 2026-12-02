@@ -5,6 +5,10 @@ import {
   XCircle, RefreshCw, Layers, MessageSquare, Zap, BarChart2, Eye, Database,
   ArrowUpRight, ArrowDownRight, UserCheck, Clock, Send, Play, Cpu
 } from 'lucide-react';
+import {
+  ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend
+} from 'recharts';
+import PredictionFeedbackWidget from '../components/PredictionFeedbackWidget';
 
 const TABS = [
   { id: 'scoring', label: 'Lead Scoring & Priority', icon: BrainCircuit },
@@ -26,18 +30,24 @@ export default function IntelligenceHub() {
 
   // Module states
   const [scoringData, setScoringData] = useState(null);
+  const [modelComparison, setModelComparison] = useState(null);
+  const [domainEvalLoading, setDomainEvalLoading] = useState(false);
   const [xaiData, setXaiData] = useState(null);
   const [convXaiData, setConvXaiData] = useState(null);
   const [decisionsData, setDecisionsData] = useState(null);
   const [approvals, setApprovals] = useState([]);
   const [monitoringData, setMonitoringData] = useState(null);
+  const [retrainResult, setRetrainResult] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [interactions, setInteractions] = useState([]);
 
   // Conversation Intelligence test form
   const [testText, setTestText] = useState(
-    "We really liked the product demo and CRM feature set. However, the pricing is slightly expensive and over our approved budget for this quarter. Does your team provide custom API integration with our SAP ERP?"
+    "Customer: We really liked the product demo and need CRM automation to replace our spreadsheets.\nCustomer: However, our approved budget is $25,000 and we need sign-off from our VP of Sales before Q3 go-live.\nCustomer: Can you also share the contract and API webhook specs?"
   );
+  const [sentimentModelMode, setSentimentModelMode] = useState('auto');
+  const [sentimentBenchmark, setSentimentBenchmark] = useState(null);
+  const [benchmarkLoading, setBenchmarkLoading] = useState(false);
   const [analysisResult, setAnalysisResult] = useState(null);
 
   // Ingestion form state
@@ -97,13 +107,35 @@ export default function IntelligenceHub() {
   const loadScoring = async (lid) => {
     setLoading(true);
     try {
-      const res = await axios.get(`/api/intelligence/scoring/${lid}`);
-      setScoringData(res.data);
+      const [scoreRes, compRes, xaiRes] = await Promise.all([
+        axios.get(`/api/intelligence/scoring/${lid}`),
+        axios.get('/api/intelligence/scoring/models/comparison'),
+        axios.get(`/api/intelligence/xai/conversion-explanation/${lid}`),
+      ]);
+      setScoringData(scoreRes.data);
+      setModelComparison(compRes.data);
+      setConvXaiData(xaiRes.data);
     } catch (e) {
       console.error(e);
       showToast('Error loading scoring data', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const runDomainEvaluation = async () => {
+    setDomainEvalLoading(true);
+    try {
+      const res = await axios.post('/api/intelligence/scoring/domain-evaluation');
+      setModelComparison((prev) => ({
+        ...(prev || {}),
+        domain_generalization: res.data.domain_generalization,
+      }));
+      showToast('Leave-One-Domain-Out generalization evaluated across 4 domains!');
+    } catch (e) {
+      showToast('Domain generalization evaluation failed', 'error');
+    } finally {
+      setDomainEvalLoading(false);
     }
   };
 
@@ -190,7 +222,11 @@ export default function IntelligenceHub() {
     setLoading(true);
     try {
       const res = await axios.post('/api/intelligence/monitoring/retrain');
-      showToast(res.data.message || 'Model retrained successfully!');
+      setRetrainResult(res.data);
+      showToast(
+        res.data.message || 'Candidate retraining evaluated!',
+        res.data.promoted ? 'success' : 'info'
+      );
       loadMonitoring();
     } catch (e) {
       showToast(e.response?.data?.detail || 'Retraining failed', 'error');
@@ -218,13 +254,27 @@ export default function IntelligenceHub() {
         text: testText,
         title: leads.find(l => l.id === selectedLeadId)?.title || 'Prospect',
         lead_id: selectedLeadId || null,
+        model_mode: sentimentModelMode,
       });
       setAnalysisResult(res.data);
-      showToast('Conversation analysis complete!');
+      showToast('Conversation NLP, sentiment & BANT analysis complete!');
     } catch (e) {
       showToast('Analysis error', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const runSentimentBenchmark = async () => {
+    setBenchmarkLoading(true);
+    try {
+      const res = await axios.get('/api/intelligence/conversation/model-comparison');
+      setSentimentBenchmark(res.data);
+      showToast('Macro-F1 benchmark computed across VADER vs Transformer');
+    } catch (e) {
+      showToast('Failed to compare sentiment models', 'error');
+    } finally {
+      setBenchmarkLoading(false);
     }
   };
 
@@ -362,89 +412,146 @@ export default function IntelligenceHub() {
           </div>
 
           {scoringData ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Output A: Machine Learning Conversion Probability */}
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                      <BarChart2 className="w-5 h-5" />
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Output A: Calibrated Machine Learning Conversion Probability */}
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <BarChart2 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-white">A. Conversion Probability</h3>
+                        <p className="text-xs text-slate-400">Calibrated ML Classification</p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="font-semibold text-white">A. Conversion Probability (ML)</h3>
-                      <p className="text-xs text-slate-400">Random Forest / Gradient Boosting Classification</p>
-                    </div>
+                    <span className="text-xs px-2.5 py-1 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono">
+                      {scoringData.conversion_probability?.model_algorithm || 'CatBoost'}
+                    </span>
                   </div>
-                  <span className="text-xs px-2.5 py-1 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono">
-                    {scoringData.conversion_probability?.model_algorithm || 'RandomForest'}
-                  </span>
-                </div>
 
-                <div className="flex items-baseline gap-4 py-3">
-                  <span className="text-5xl font-black tracking-tight text-blue-400">
-                    {scoringData.conversion_probability?.conversion_probability}%
-                  </span>
+                  <div className="flex items-baseline justify-between gap-3 py-2">
+                    <span className="text-4xl font-black tracking-tight text-blue-400">
+                      {scoringData.conversion_probability?.conversion_probability}%
+                    </span>
+                    <span className={`text-[11px] px-2.5 py-1 rounded-full font-bold uppercase ${
+                      scoringData.conversion_probability?.confidence_level === 'HIGH' ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' :
+                      scoringData.conversion_probability?.confidence_level === 'MEDIUM' ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' :
+                      'bg-slate-700/40 text-slate-300 border border-slate-600'
+                    }`}>
+                      {scoringData.conversion_probability?.confidence_level || 'MEDIUM'} CONFIDENCE
+                    </span>
+                  </div>
+
                   <div className="text-xs text-slate-400 space-y-1">
-                    <div>Confidence Metric: <span className="text-slate-200 font-semibold">{scoringData.conversion_probability?.conversion_confidence}</span></div>
-                    <div>Provenance: <span className="text-slate-200 font-semibold">{scoringData.conversion_probability?.model_version}</span></div>
+                    <div>Raw Score: <span className="text-slate-200 font-semibold">{scoringData.conversion_probability?.raw_probability}%</span> · Calibration: <span className="text-cyan-300 font-mono">{scoringData.conversion_probability?.calibration_method}</span></div>
+                    <div>Certainty Index: <span className="text-slate-200 font-semibold">{scoringData.conversion_probability?.conversion_confidence}</span></div>
                   </div>
-                </div>
 
-                {/* Progress bar */}
-                <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden border border-slate-800">
-                  <div 
-                    className="bg-blue-500 h-full rounded-full transition-all duration-500" 
-                    style={{ width: `${scoringData.conversion_probability?.conversion_probability}%` }}
-                  />
-                </div>
-
-                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800/80 text-xs text-slate-400 space-y-2">
-                  <div className="font-semibold text-slate-300">Feature Inputs Snapshot:</div>
-                  <div className="grid grid-cols-2 gap-2 text-slate-400">
-                    <div>Pipeline Stage: <span className="text-slate-200">{scoringData.conversion_probability?.feature_snapshot?.pipeline_stage}</span></div>
-                    <div>Lead Source: <span className="text-slate-200">{scoringData.conversion_probability?.feature_snapshot?.lead_source}</span></div>
-                    <div>Website Visits: <span className="text-slate-200">{scoringData.conversion_probability?.feature_snapshot?.website_visits}</span></div>
-                    <div>Days Since Contact: <span className="text-slate-200">{scoringData.conversion_probability?.feature_snapshot?.days_since_last_contact?.toFixed(1)}</span></div>
+                  <div className="w-full bg-slate-950 rounded-full h-2.5 overflow-hidden border border-slate-800">
+                    <div 
+                      className="bg-blue-500 h-full rounded-full transition-all duration-500" 
+                      style={{ width: `${scoringData.conversion_probability?.conversion_probability}%` }}
+                    />
                   </div>
-                </div>
-              </div>
 
-              {/* Output B: Dynamic Lead Priority Scoring */}
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                      <Zap className="w-5 h-5" />
+                  {/* Top SHAP Drivers Inline */}
+                  {convXaiData && (
+                    <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80 text-xs space-y-1.5">
+                      <div className="font-semibold text-slate-300">Top Prediction Factors ({convXaiData.shap_engine}):</div>
+                      {(convXaiData.positive_contributions || []).slice(0, 2).map((p, idx) => (
+                        <div key={idx} className="flex justify-between text-emerald-300">
+                          <span>+ {p.feature} ({p.value})</span>
+                          <span className="font-mono font-bold">+{p.impact}%</span>
+                        </div>
+                      ))}
+                      {(convXaiData.negative_contributions || []).slice(0, 2).map((n, idx) => (
+                        <div key={idx} className="flex justify-between text-rose-300">
+                          <span>- {n.feature} ({n.value})</span>
+                          <span className="font-mono font-bold">{n.impact}%</span>
+                        </div>
+                      ))}
                     </div>
-                    <div>
-                      <h3 className="font-semibold text-white">B. Dynamic Lead Priority</h3>
-                      <p className="text-xs text-slate-400">Independent Urgency, Engagement & Intent Matrix</p>
+                  )}
+                </div>
+
+                {/* Output B: Lead Quality Score (Decoupled from Probability & Priority) */}
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <ShieldCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-white">B. Lead Quality Score</h3>
+                        <p className="text-xs text-slate-400">Profile Completeness & Data Fit</p>
+                      </div>
                     </div>
+                    <span className="text-xs px-3 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
+                      GRADE {scoringData.lead_quality?.quality_grade || 'B'}
+                    </span>
                   </div>
-                  <span className={`text-xs px-3 py-1 rounded-md font-bold uppercase tracking-wider ${
-                    scoringData.dynamic_lead_priority?.priority_level === 'HIGH' ? 'bg-rose-500/20 border border-rose-500/40 text-rose-300' :
-                    scoringData.dynamic_lead_priority?.priority_level === 'MEDIUM' ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300' :
-                    'bg-slate-500/20 border border-slate-500/40 text-slate-300'
-                  }`}>
-                    {scoringData.dynamic_lead_priority?.priority_level} PRIORITY
-                  </span>
-                </div>
 
-                <div className="flex items-baseline gap-4 py-3">
-                  <span className="text-5xl font-black tracking-tight text-amber-400">
-                    {scoringData.dynamic_lead_priority?.priority_score}
-                  </span>
-                  <div className="text-xs text-slate-400 space-y-1">
-                    <div>Urgency Grade: <span className="text-amber-300 font-bold">{scoringData.dynamic_lead_priority?.urgency_level}</span></div>
-                    <div>Conversion Weight: <span className="text-slate-200 font-semibold">{scoringData.dynamic_lead_priority?.breakdown?.conversion_probability_factor} pts</span></div>
+                  <div className="flex items-baseline gap-3 py-2">
+                    <span className="text-4xl font-black tracking-tight text-emerald-400">
+                      {scoringData.lead_quality?.quality_score ?? '--'}
+                    </span>
+                    <span className="text-xs text-slate-400">/ 100 Quality Index</span>
                   </div>
-                </div>
 
-                {/* Priority Explanations */}
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Grounding Explanations:</div>
+                  <div className="w-full bg-slate-950 rounded-full h-2.5 overflow-hidden border border-slate-800">
+                    <div
+                      className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+                      style={{ width: `${scoringData.lead_quality?.quality_score || 0}%` }}
+                    />
+                  </div>
+
                   <div className="space-y-1.5">
-                    {scoringData.dynamic_lead_priority?.reasons?.map((r, i) => (
+                    {(scoringData.lead_quality?.factors || []).map((f, idx) => (
+                      <div key={idx} className="flex items-center justify-between text-xs bg-slate-950 px-3 py-2 rounded-lg border border-slate-800/70">
+                        <span className={f.status === 'present' ? 'text-slate-200' : 'text-slate-500'}>{f.factor}</span>
+                        <span className={`font-mono font-bold ${f.status === 'present' ? 'text-emerald-400' : 'text-slate-600'}`}>
+                          {f.status === 'present' ? `+${f.points}` : 'Missing'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Output C: Dynamic Lead Priority Scoring */}
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                        <Zap className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-white">C. Dynamic Lead Priority</h3>
+                        <p className="text-xs text-slate-400">Urgency, Recency & Intent Matrix</p>
+                      </div>
+                    </div>
+                    <span className={`text-xs px-3 py-1 rounded-md font-bold uppercase tracking-wider ${
+                      scoringData.dynamic_lead_priority?.priority_level === 'HIGH' ? 'bg-rose-500/20 border border-rose-500/40 text-rose-300' :
+                      scoringData.dynamic_lead_priority?.priority_level === 'MEDIUM' ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300' :
+                      'bg-slate-500/20 border border-slate-500/40 text-slate-300'
+                    }`}>
+                      {scoringData.dynamic_lead_priority?.priority_level}
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline gap-4 py-2">
+                    <span className="text-4xl font-black tracking-tight text-amber-400">
+                      {scoringData.dynamic_lead_priority?.priority_score}
+                    </span>
+                    <div className="text-xs text-slate-400 space-y-1">
+                      <div>Urgency: <span className="text-amber-300 font-bold">{scoringData.dynamic_lead_priority?.urgency_level}</span></div>
+                      <div>Conv. Weight: <span className="text-slate-200 font-semibold">{scoringData.dynamic_lead_priority?.breakdown?.conversion_probability_factor} pts</span></div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {scoringData.dynamic_lead_priority?.reasons?.slice(0, 4).map((r, i) => (
                       <div key={i} className="flex items-start gap-2 text-xs bg-slate-950 p-2.5 rounded-lg border border-slate-800/70 text-slate-300">
                         <CheckCircle className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
                         <span>{r}</span>
@@ -453,10 +560,153 @@ export default function IntelligenceHub() {
                   </div>
                 </div>
               </div>
+
+              {/* Model Performance Comparison (LR vs RF vs CatBoost vs LightGBM) */}
+              {modelComparison?.evaluations && (
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-5">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <h3 className="text-base font-semibold text-white">ML Model Comparison (Stratified 70/15/15 + 5-Fold CV)</h3>
+                      <p className="text-xs text-slate-400">
+                        Champion: <span className="text-cyan-300 font-semibold">{modelComparison.champion_model}</span> · Calibration: <span className="text-emerald-300 font-mono">{modelComparison.calibration_method}</span> · Data: <span className="text-slate-300">{modelComparison.data_origin}</span>
+                      </p>
+                    </div>
+                    <div className="text-xs font-mono text-slate-400 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+                      Split: {modelComparison.split_summary?.train_rows} / {modelComparison.split_summary?.val_rows} / {modelComparison.split_summary?.test_rows} rows
+                    </div>
+                  </div>
+
+                  {/* Chart + Full 10-Metric Table */}
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={Object.entries(modelComparison.evaluations).map(([model, m]) => ({
+                          model: model.replace('_Baseline', ''),
+                          Accuracy: m.accuracy,
+                          F1: m.f1_score,
+                          'ROC-AUC': m.roc_auc,
+                          'PR-AUC': m.pr_auc,
+                        }))}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                        <XAxis dataKey="model" stroke="#94a3b8" fontSize={12} />
+                        <YAxis domain={[0, 1]} stroke="#94a3b8" fontSize={12} />
+                        <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f8fafc' }} />
+                        <Legend />
+                        <Bar dataKey="Accuracy" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="F1" fill="#10b981" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="ROC-AUC" fill="#06b6d4" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="PR-AUC" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-800">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-950 text-slate-400 uppercase font-semibold border-b border-slate-800">
+                        <tr>
+                          <th className="p-3">Model</th>
+                          <th className="p-3">Acc</th>
+                          <th className="p-3">Prec</th>
+                          <th className="p-3">Rec</th>
+                          <th className="p-3">F1</th>
+                          <th className="p-3">ROC-AUC</th>
+                          <th className="p-3">PR-AUC</th>
+                          <th className="p-3">Brier</th>
+                          <th className="p-3">ECE</th>
+                          <th className="p-3">Top-K</th>
+                          <th className="p-3">NDCG@10</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/60">
+                        {Object.entries(modelComparison.evaluations).map(([model, m]) => {
+                          const isChamp = model === modelComparison.champion_model;
+                          return (
+                            <tr key={model} className={isChamp ? 'bg-indigo-500/10' : ''}>
+                              <td className="p-3 font-semibold text-white">
+                                {model} {isChamp && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">CHAMPION</span>}
+                              </td>
+                              <td className="p-3 font-mono text-slate-300">{m.accuracy}</td>
+                              <td className="p-3 font-mono text-slate-300">{m.precision}</td>
+                              <td className="p-3 font-mono text-slate-300">{m.recall}</td>
+                              <td className="p-3 font-mono text-emerald-300 font-bold">{m.f1_score}</td>
+                              <td className="p-3 font-mono text-cyan-300 font-bold">{m.roc_auc}</td>
+                              <td className="p-3 font-mono text-amber-300">{m.pr_auc}</td>
+                              <td className="p-3 font-mono text-slate-300">{m.brier_score}</td>
+                              <td className="p-3 font-mono text-slate-300">{m.ece}</td>
+                              <td className="p-3 font-mono text-slate-300">{m.top_k_precision}</td>
+                              <td className="p-3 font-mono text-slate-300">{m.ndcg_at_10}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Leave-One-Domain-Out Generalization Evaluation */}
+              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-white">Leave-One-Domain-Out (LODO) Generalization</h3>
+                    <p className="text-xs text-slate-400">Cross-industry transfer tested by holding out Education, Real Estate, Automobile & Financial Services</p>
+                  </div>
+                  <button
+                    onClick={runDomainEvaluation}
+                    disabled={domainEvalLoading}
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${domainEvalLoading ? 'animate-spin' : ''}`} />
+                    Run Domain Evaluation
+                  </button>
+                </div>
+
+                {modelComparison?.domain_generalization?.length > 0 ? (
+                  <div className="overflow-x-auto rounded-xl border border-slate-800">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-950 text-slate-400 uppercase font-semibold border-b border-slate-800">
+                        <tr>
+                          <th className="p-3">Held-Out Domain</th>
+                          <th className="p-3">In-Domain ROC-AUC</th>
+                          <th className="p-3">Held-Out ROC-AUC</th>
+                          <th className="p-3">Held-Out PR-AUC</th>
+                          <th className="p-3">Held-Out F1</th>
+                          <th className="p-3">Held-Out Brier</th>
+                          <th className="p-3">AUC Shift</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/60">
+                        {modelComparison.domain_generalization.map((row) => (
+                          <tr key={row.held_out_domain}>
+                            <td className="p-3 font-semibold text-white">{row.held_out_domain}</td>
+                            <td className="p-3 font-mono text-indigo-300">{row.in_domain_roc_auc}</td>
+                            <td className="p-3 font-mono text-cyan-300 font-bold">{row.held_out_roc_auc}</td>
+                            <td className="p-3 font-mono text-amber-300">{row.held_out_pr_auc}</td>
+                            <td className="p-3 font-mono text-emerald-300">{row.held_out_f1}</td>
+                            <td className="p-3 font-mono text-slate-300">{row.held_out_brier}</td>
+                            <td className="p-3 font-mono text-slate-400">{row.auc_drop > 0 ? `-${row.auc_drop}` : `+${Math.abs(row.auc_drop)}`}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400">Click "Run Domain Evaluation" to execute leave-one-domain-out cross-industry benchmarks.</div>
+                )}
+              </div>
+
+              {selectedLeadId && (
+                <PredictionFeedbackWidget
+                  leadId={selectedLeadId}
+                  targetId={scoringData.conversion_probability?.model_version}
+                  onSubmitted={() => loadScoring(selectedLeadId)}
+                />
+              )}
             </div>
           ) : (
             <div className="p-12 text-center text-slate-500 bg-slate-900/40 rounded-2xl border border-slate-800">
-              Select an active lead above to view intelligent conversion prediction and dynamic priority.
+              Select an active lead above to view intelligent conversion prediction, lead quality, and dynamic priority.
             </div>
           )}
         </div>
@@ -468,18 +718,42 @@ export default function IntelligenceHub() {
       {activeTab === 'sentiment' && (
         <div className="space-y-6">
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-indigo-400" />
-              Multimodal Conversation Intelligence & Aspect-Based Sentiment Analysis
-            </h2>
-            <p className="text-xs text-slate-400">
-              Evaluates transcripts or inbound inquiries across 6 operational aspects: Product Quality, Pricing, Customer Service, Delivery, Requirements & Competitors.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+                  <MessageSquare className="w-5 h-5 text-indigo-400" />
+                  Transformer Conversation Intelligence & BANT Extraction
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Combines Hugging Face RoBERTa/DistilBERT sentiment with VADER baseline, message-level sentiment trends, buying signals, objections, and explicit BANT extraction.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={sentimentModelMode}
+                  onChange={(e) => setSentimentModelMode(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="auto">Engine: Transformer + VADER Baseline</option>
+                  <option value="vader">Engine: VADER Baseline Only</option>
+                </select>
+                <button
+                  onClick={runSentimentBenchmark}
+                  disabled={benchmarkLoading}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition"
+                >
+                  <BarChart2 className="w-3.5 h-3.5 text-emerald-400" />
+                  {benchmarkLoading ? 'Evaluating...' : 'Compare Macro-F1'}
+                </button>
+              </div>
+            </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Communication Transcript / Customer Ingestion Snippet:</label>
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                Multi-Turn Conversation Transcript (one message per line for timeline trend):
+              </label>
               <textarea
-                rows={3}
+                rows={4}
                 value={testText}
                 onChange={(e) => setTestText(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
@@ -492,87 +766,304 @@ export default function IntelligenceHub() {
               className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition"
             >
               <Cpu className="w-4 h-4" />
-              Analyze Communication NLP
+              Analyze Conversation & Extract BANT
             </button>
           </div>
 
-          {analysisResult && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Overall & Intent Card */}
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider border-b border-slate-800 pb-2">
-                  Customer Intent & Overall
-                </h3>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-slate-400">Sentiment Category:</span>
-                  <span className={`text-xs px-2.5 py-1 rounded-md font-bold ${
-                    analysisResult.overall_sentiment === 'POSITIVE' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
-                    analysisResult.overall_sentiment === 'NEGATIVE' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
-                    'bg-slate-500/20 text-slate-400 border border-slate-500/30'
-                  }`}>
-                    {analysisResult.overall_sentiment} ({analysisResult.sentiment_score})
-                  </span>
-                </div>
+          {sentimentBenchmark && (
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
-                  <span className="text-xs text-slate-400">Primary Customer Intent:</span>
-                  <div className="mt-1 p-2.5 bg-slate-950 rounded-xl border border-slate-800 font-medium text-sm text-indigo-300">
-                    {analysisResult.primary_intent}
-                  </div>
+                  <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
+                    Sentiment Model Benchmark (Macro-F1 across {sentimentBenchmark.sample_count} labeled sales utterances)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Evaluates 3-class classification (POSITIVE / NEGATIVE / NEUTRAL) for VADER baseline vs Hugging Face Transformer
+                  </p>
                 </div>
-
-                <div>
-                  <span className="text-xs text-slate-400">Identified Objections:</span>
-                  <div className="mt-2 space-y-2">
-                    {analysisResult.identified_objections?.length > 0 ? (
-                      analysisResult.identified_objections.map((obj, i) => (
-                        <div key={i} className="p-2.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
-                          <span className="font-bold">{obj.objection_type}:</span> {obj.description}
-                        </div>
-                      ))
-                    ) : (
-                      <div className="text-xs text-slate-500">No active objections detected.</div>
-                    )}
-                  </div>
-                </div>
+                <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold">
+                  Winner: {sentimentBenchmark.winner}
+                </span>
               </div>
 
-              {/* Aspect Sentiments */}
-              <div className="lg:col-span-2 bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider border-b border-slate-800 pb-2">
-                  Aspect-Based Sentiment Decomposition
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {Object.entries(analysisResult.aspect_sentiments || {}).map(([aspect, data]) => (
-                    <div key={aspect} className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-200 capitalize">{aspect.replace('_', ' ')}</span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          data.label === 'POSITIVE' ? 'bg-emerald-500/20 text-emerald-400' :
-                          data.label === 'NEGATIVE' ? 'bg-rose-500/20 text-rose-400' :
-                          data.label === 'NEUTRAL' ? 'bg-amber-500/20 text-amber-400' :
-                          'bg-slate-800 text-slate-500'
-                        }`}>
-                          {data.label} ({data.score})
-                        </span>
-                      </div>
-                      {data.evidence_snippet && (
-                        <p className="text-[11px] text-slate-400 italic line-clamp-2">
-                          "{data.evidence_snippet}"
-                        </p>
-                      )}
-                    </div>
-                  ))}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-slate-200">VADER Baseline</span>
+                    <span className="text-sm font-mono font-bold text-indigo-400">
+                      Macro-F1: {sentimentBenchmark.vader?.macro_f1}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Accuracy: {sentimentBenchmark.vader?.accuracy} · Pos F1: {sentimentBenchmark.vader?.per_class_f1?.POSITIVE} · Neg F1: {sentimentBenchmark.vader?.per_class_f1?.NEGATIVE} · Neu F1: {sentimentBenchmark.vader?.per_class_f1?.NEUTRAL}
+                  </div>
                 </div>
 
-                {/* Executive Summary */}
-                <div className="pt-2">
-                  <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Conversation Executive Summary:</span>
-                  <div className="mt-1.5 p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed">
-                    {analysisResult.summary}
+                <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-slate-200">
+                      Hugging Face Transformer
+                    </span>
+                    <span className="text-sm font-mono font-bold text-emerald-400">
+                      {sentimentBenchmark.transformer?.available
+                        ? `Macro-F1: ${sentimentBenchmark.transformer?.macro_f1}`
+                        : 'Offline Fallback'}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    {sentimentBenchmark.transformer?.available
+                      ? `Model: ${sentimentBenchmark.transformer?.model} · Accuracy: ${sentimentBenchmark.transformer?.accuracy}`
+                      : sentimentBenchmark.transformer?.reason}
                   </div>
                 </div>
               </div>
             </div>
+          )}
+
+          {analysisResult && (
+            <>
+              {/* BANT Extraction Grid */}
+              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
+                      Explicit BANT Qualification Extraction
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Strictly distinguishes customer-provided qualification facts from unprovided fields
+                    </p>
+                  </div>
+                  <span className="text-xs px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-semibold">
+                    Completeness: {analysisResult.bant_completeness?.provided_count ?? 0}/4 ({analysisResult.bant_completeness?.percentage ?? 0}%)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {['budget', 'authority', 'need', 'timeline'].map((dim) => {
+                    const entry = analysisResult.bant?.[dim] || { status: 'not_provided', provided: false, summary: 'Not provided by customer' };
+                    const isExtracted = Boolean(entry.provided);
+                    return (
+                      <div
+                        key={dim}
+                        className={`p-4 rounded-xl border space-y-2 ${
+                          isExtracted
+                            ? 'bg-emerald-950/20 border-emerald-500/40'
+                            : 'bg-slate-950/60 border-dashed border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-slate-200">{dim}</span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              isExtracted
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-slate-800 text-slate-400 border border-slate-700'
+                            }`}
+                          >
+                            {isExtracted ? 'Extracted' : 'Not Provided'}
+                          </span>
+                        </div>
+                        <div className={`text-sm font-semibold ${isExtracted ? 'text-white' : 'text-slate-500 italic'}`}>
+                          {isExtracted ? entry.value : 'Not provided by customer'}
+                        </div>
+                        {isExtracted && entry.evidence && (
+                          <div className="text-[11px] text-slate-400 italic line-clamp-2">
+                            "{entry.evidence}"
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Overall, Dual Engine Sentiment, Intent, Signals, Objections */}
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider border-b border-slate-800 pb-2">
+                    Dual Sentiment & Signals
+                  </h3>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-slate-400">Active Sentiment ({analysisResult.active_sentiment_engine}):</span>
+                    <span className={`text-xs px-2.5 py-1 rounded-md font-bold ${
+                      analysisResult.overall_sentiment === 'POSITIVE' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
+                      analysisResult.overall_sentiment === 'NEGATIVE' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
+                      'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                    }`}>
+                      {analysisResult.overall_sentiment} ({analysisResult.sentiment_score})
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                      <div className="text-slate-400 text-[10px] uppercase">VADER Baseline</div>
+                      <div className="font-semibold text-slate-200 mt-0.5">
+                        {analysisResult.vader_baseline?.label} ({analysisResult.vader_baseline?.score})
+                      </div>
+                    </div>
+                    <div className="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                      <div className="text-slate-400 text-[10px] uppercase">Transformer</div>
+                      <div className="font-semibold text-slate-200 mt-0.5">
+                        {analysisResult.transformer_sentiment?.available
+                          ? `${analysisResult.transformer_sentiment.label} (${analysisResult.transformer_sentiment.score})`
+                          : 'Fallback Active'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="text-xs text-slate-400">Primary Customer Intent:</span>
+                    <div className="mt-1 p-2.5 bg-slate-950 rounded-xl border border-slate-800 font-medium text-sm text-indigo-300">
+                      {analysisResult.primary_intent}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="text-xs text-slate-400">Buying Signals:</span>
+                    <div className="mt-2 space-y-2">
+                      {analysisResult.buying_signals?.length > 0 ? (
+                        analysisResult.buying_signals.map((sig, i) => (
+                          <div key={i} className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-xs text-emerald-300">
+                            <span className="font-bold">[{sig.strength}] {sig.signal_type}</span>
+                            <div className="text-[11px] text-slate-400 mt-0.5">"{sig.evidence}"</div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-xs text-slate-500">No explicit buying signals detected.</div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="text-xs text-slate-400">Identified Objections:</span>
+                    <div className="mt-2 space-y-2">
+                      {analysisResult.identified_objections?.length > 0 ? (
+                        analysisResult.identified_objections.map((obj, i) => (
+                          <div key={i} className="p-2.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
+                            <span className="font-bold">{obj.objection_type}:</span> {obj.description}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-xs text-slate-500">No active objections detected.</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Message Timeline + Aspects + Next Best Action + Summary */}
+                <div className="lg:col-span-2 space-y-6">
+                  {/* Message-by-Message Sentiment Timeline */}
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                      <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">
+                        Message-by-Message Sentiment Timeline
+                      </h3>
+                      <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                        analysisResult.sentiment_trend?.direction === 'improving'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : analysisResult.sentiment_trend?.direction === 'declining'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-slate-700 text-slate-300'
+                      }`}>
+                        Trend: {analysisResult.sentiment_trend?.direction || 'stable'} (slope {analysisResult.sentiment_trend?.slope ?? 0})
+                      </span>
+                    </div>
+
+                    {analysisResult.message_timeline?.length > 0 && (
+                      <>
+                        <div className="h-48 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={analysisResult.message_timeline}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                              <XAxis dataKey="speaker" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                              <YAxis domain={[-1, 1]} tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                              <Tooltip />
+                              <Legend />
+                              <Line type="monotone" dataKey="sentiment_score" name="Active Score" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4 }} />
+                              <Line type="monotone" dataKey="vader_score" name="VADER Score" stroke="#6366f1" strokeWidth={1.8} strokeDasharray="4 4" />
+                            </LineChart>
+                          </ResponsiveContainer>
+                        </div>
+
+                        <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                          {analysisResult.message_timeline.map((turn) => (
+                            <div key={turn.index} className="p-2.5 bg-slate-950 rounded-xl border border-slate-800 flex items-start justify-between gap-3 text-xs">
+                              <div>
+                                <span className="font-bold text-indigo-300">{turn.speaker}: </span>
+                                <span className="text-slate-300">{turn.text}</span>
+                              </div>
+                              <span className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                turn.sentiment_label === 'POSITIVE' ? 'bg-emerald-500/20 text-emerald-400' :
+                                turn.sentiment_label === 'NEGATIVE' ? 'bg-rose-500/20 text-rose-400' :
+                                'bg-amber-500/20 text-amber-300'
+                              }`}>
+                                {turn.sentiment_label} ({turn.sentiment_score})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Aspect-Based Sentiments & Recommended Action */}
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                    <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider border-b border-slate-800 pb-2">
+                      Aspect-Based Decomposition & AI Next Action
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {Object.entries(analysisResult.aspect_sentiments || {}).map(([aspect, data]) => (
+                        <div key={aspect} className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-200 capitalize">{aspect.replace('_', ' ')}</span>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              data.label === 'POSITIVE' ? 'bg-emerald-500/20 text-emerald-400' :
+                              data.label === 'NEGATIVE' ? 'bg-rose-500/20 text-rose-400' :
+                              data.label === 'NEUTRAL' ? 'bg-amber-500/20 text-amber-400' :
+                              'bg-slate-800 text-slate-500'
+                            }`}>
+                              {data.label} ({data.score})
+                            </span>
+                          </div>
+                          {data.evidence_snippet && (
+                            <p className="text-[11px] text-slate-400 italic line-clamp-2">
+                              "{data.evidence_snippet}"
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {analysisResult.recommended_next_action && (
+                      <div className="p-4 bg-indigo-500/10 border border-indigo-500/30 rounded-xl space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+                            Recommended Next Action
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
+                            Urgency: {analysisResult.recommended_next_action.urgency}
+                          </span>
+                        </div>
+                        <div className="text-sm font-semibold text-white">
+                          {analysisResult.recommended_next_action.action}
+                        </div>
+                        <div className="text-xs text-slate-300">
+                          {analysisResult.recommended_next_action.rationale}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="pt-1">
+                      <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Conversation Executive Summary:</span>
+                      <div className="mt-1.5 p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed">
+                        {analysisResult.summary}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -615,11 +1106,13 @@ export default function IntelligenceHub() {
             <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
-                  <h3 className="font-semibold text-white">Conversion Probability Feature Drivers</h3>
-                  <p className="text-xs text-slate-400">Positive and negative contributors grounded in model predictions</p>
+                  <h3 className="font-semibold text-white">Conversion Probability SHAP Drivers</h3>
+                  <p className="text-xs text-slate-400">
+                    Engine: <span className="text-cyan-300 font-mono">{convXaiData?.shap_engine || 'SHAP TreeExplainer'}</span> · Calibration: <span className="text-emerald-300 font-mono">{convXaiData?.calibration_method || 'isotonic'}</span>
+                  </p>
                 </div>
                 <span className="text-xs font-mono text-blue-400 text-sm font-bold">
-                  {convXaiData?.conversion_probability}% Probability
+                  {convXaiData?.conversion_probability}% ({convXaiData?.confidence_level || 'MEDIUM'})
                 </span>
               </div>
 
@@ -901,8 +1394,10 @@ export default function IntelligenceHub() {
         <div className="space-y-6">
           <div className="flex justify-between items-center border-b border-slate-800 pb-3">
             <div>
-              <h2 className="text-lg font-semibold text-white">Model Performance & Monitoring Layer</h2>
-              <p className="text-xs text-slate-400">Track drift, F1-scores, human approval rates, and trigger supervised periodic retraining</p>
+              <h2 className="text-lg font-semibold text-white">Model Monitoring, Drift Detection & Promotion Gate</h2>
+              <p className="text-xs text-slate-400">
+                Tracks PSI & KS drift across incoming leads & prediction confidence, held-out promotion gates (ROC-AUC, F1, Brier), and lifecycle events
+              </p>
             </div>
             <button
               onClick={triggerRetraining}
@@ -910,59 +1405,197 @@ export default function IntelligenceHub() {
               className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-600/20"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Trigger Supervised Retraining
+              Train & Evaluate Candidate
             </button>
           </div>
+
+          {retrainResult && (
+            <div className={`rounded-2xl border p-4 space-y-2 ${
+              retrainResult.promoted
+                ? 'bg-emerald-950/30 border-emerald-500/40'
+                : 'bg-amber-950/30 border-amber-500/40'
+            }`}>
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-white">
+                  Promotion Gate Decision: {retrainResult.lifecycle_event}
+                </span>
+                <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
+                  retrainResult.promoted
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}>
+                  {retrainResult.promoted ? 'Candidate Promoted' : 'Existing Champion Retained'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300">{retrainResult.reason}</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+                <div className="p-2.5 bg-slate-950/70 rounded-xl border border-slate-800">
+                  <div className="text-slate-400">Candidate ({retrainResult.candidate_version_tag}):</div>
+                  <div className="font-mono text-slate-200 mt-0.5">
+                    ROC-AUC {retrainResult.candidate_metrics?.roc_auc} · F1 {retrainResult.candidate_metrics?.f1_score} · Brier {retrainResult.candidate_metrics?.brier_score}
+                  </div>
+                </div>
+                {retrainResult.active_metrics && (
+                  <div className="p-2.5 bg-slate-950/70 rounded-xl border border-slate-800">
+                    <div className="text-slate-400">Prior Active ({retrainResult.active_version_tag}):</div>
+                    <div className="font-mono text-slate-200 mt-0.5">
+                      ROC-AUC {retrainResult.active_metrics?.roc_auc} · F1 {retrainResult.active_metrics?.f1_score} · Brier {retrainResult.active_metrics?.brier_score}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {monitoringData && (
             <div className="space-y-6">
               {/* Performance KPI Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-7 gap-3">
                 <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
                   <span className="text-[10px] uppercase font-bold text-slate-400">Accuracy</span>
-                  <div className="text-2xl font-black text-white">{Math.round(monitoringData.performance_metrics?.accuracy * 100)}%</div>
+                  <div className="text-xl font-black text-white">{(monitoringData.performance_metrics?.accuracy * 100).toFixed(1)}%</div>
                 </div>
                 <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
                   <span className="text-[10px] uppercase font-bold text-slate-400">Precision</span>
-                  <div className="text-2xl font-black text-blue-400">{Math.round(monitoringData.performance_metrics?.precision * 100)}%</div>
+                  <div className="text-xl font-black text-blue-400">{(monitoringData.performance_metrics?.precision * 100).toFixed(1)}%</div>
                 </div>
                 <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
                   <span className="text-[10px] uppercase font-bold text-slate-400">Recall</span>
-                  <div className="text-2xl font-black text-indigo-400">{Math.round(monitoringData.performance_metrics?.recall * 100)}%</div>
+                  <div className="text-xl font-black text-indigo-400">{(monitoringData.performance_metrics?.recall * 100).toFixed(1)}%</div>
                 </div>
                 <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
                   <span className="text-[10px] uppercase font-bold text-slate-400">F1 Score</span>
-                  <div className="text-2xl font-black text-emerald-400">{Math.round(monitoringData.performance_metrics?.f1_score * 100)}%</div>
+                  <div className="text-xl font-black text-emerald-400">{(monitoringData.performance_metrics?.f1_score * 100).toFixed(1)}%</div>
                 </div>
                 <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
                   <span className="text-[10px] uppercase font-bold text-slate-400">ROC-AUC</span>
-                  <div className="text-2xl font-black text-amber-400">{monitoringData.performance_metrics?.roc_auc}</div>
+                  <div className="text-xl font-black text-amber-400">{monitoringData.performance_metrics?.roc_auc}</div>
+                </div>
+                <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Brier Score</span>
+                  <div className="text-xl font-black text-cyan-400">{monitoringData.performance_metrics?.brier_score ?? '—'}</div>
+                </div>
+                <div className="bg-slate-900/80 border border-slate-800 p-4 rounded-xl space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">ECE</span>
+                  <div className="text-xl font-black text-purple-400">{monitoringData.performance_metrics?.ece ?? '—'}</div>
                 </div>
               </div>
 
-              {/* Agent & Human-in-the-Loop Telemetry */}
+              {/* Automated Drift Detection (PSI & KS) */}
+              {monitoringData.drift_detection && (
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
+                        Automated Feature & Confidence Drift Detection (PSI & KS Test)
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Compares training reference quantiles against live CRM leads & prediction probabilities (PSI ≥ 0.25 or KS p &lt; 0.01 signals drift)
+                      </p>
+                    </div>
+                    <span className={`text-xs px-3 py-1 rounded-full font-bold ${
+                      monitoringData.drift_detection.overall_drift_status === 'SIGNIFICANT_DRIFT'
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                        : monitoringData.drift_detection.overall_drift_status === 'MODERATE_DRIFT'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    }`}>
+                      Status: {monitoringData.drift_detection.overall_drift_status}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-800">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-950 text-slate-400 uppercase font-semibold border-b border-slate-800">
+                        <tr>
+                          <th className="p-3">Monitored Stream</th>
+                          <th className="p-3">Baseline N</th>
+                          <th className="p-3">Current N</th>
+                          <th className="p-3">PSI</th>
+                          <th className="p-3">KS Stat</th>
+                          <th className="p-3">KS p-value</th>
+                          <th className="p-3">Severity</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/60">
+                        {(monitoringData.drift_detection.features || []).map((f) => (
+                          <tr key={f.feature}>
+                            <td className="p-3 font-semibold text-slate-200">{f.feature}</td>
+                            <td className="p-3 font-mono text-slate-400">{f.baseline_count}</td>
+                            <td className="p-3 font-mono text-slate-400">{f.current_count}</td>
+                            <td className="p-3 font-mono font-bold text-indigo-300">{f.psi}</td>
+                            <td className="p-3 font-mono text-cyan-300">{f.ks_statistic}</td>
+                            <td className="p-3 font-mono text-slate-300">{f.ks_p_value}</td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                f.drift_severity === 'SIGNIFICANT' ? 'bg-rose-500/20 text-rose-300' :
+                                f.drift_severity === 'MODERATE' ? 'bg-amber-500/20 text-amber-300' :
+                                f.drift_severity === 'NONE' ? 'bg-emerald-500/20 text-emerald-300' :
+                                'bg-slate-800 text-slate-400'
+                              }`}>
+                                {f.drift_severity}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Lifecycle Events & Metadata */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
-                  <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Agent Human Approval Metrics</h3>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-                      <div className="text-slate-400">Approval Rate:</div>
-                      <div className="text-xl font-bold text-emerald-400">{monitoringData.agent_approval_metrics?.approval_rate_pct}%</div>
-                    </div>
-                    <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-                      <div className="text-slate-400">Pending Approvals:</div>
-                      <div className="text-xl font-bold text-amber-400">{monitoringData.agent_approval_metrics?.pending_approvals}</div>
-                    </div>
+                  <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Model Lifecycle Events</h3>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {(monitoringData.model_lifecycle_events || []).length > 0 ? (
+                      monitoringData.model_lifecycle_events.map((ev) => (
+                        <div key={ev.id} className="p-2.5 bg-slate-950 rounded-xl border border-slate-800 text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className={`font-bold px-2 py-0.5 rounded text-[10px] ${
+                              ev.event_type === 'MODEL_PROMOTED' ? 'bg-emerald-500/20 text-emerald-300' :
+                              ev.event_type === 'RETAINED_EXISTING' ? 'bg-amber-500/20 text-amber-300' :
+                              'bg-indigo-500/20 text-indigo-300'
+                            }`}>
+                              {ev.event_type}
+                            </span>
+                            <span className="text-[10px] text-slate-500">{new Date(ev.timestamp).toLocaleString()}</span>
+                          </div>
+                          {ev.action_details?.reason && (
+                            <div className="text-[11px] text-slate-300">{ev.action_details.reason}</div>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xs text-slate-500">No retraining lifecycle events recorded yet. Click "Train & Evaluate Candidate" above to run the promotion gate.</div>
+                    )}
                   </div>
                 </div>
 
-                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
-                  <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Active Champion Metadata</h3>
-                  <div className="space-y-1 text-xs text-slate-400 bg-slate-950 p-3 rounded-xl border border-slate-800">
-                    <div>Model Version: <span className="text-slate-200 font-mono font-semibold">{monitoringData.model_version}</span></div>
-                    <div>Algorithm: <span className="text-slate-200 font-semibold">{monitoringData.model_algorithm}</span></div>
-                    <div>Trained Samples: <span className="text-slate-200 font-semibold">{monitoringData.training_sample_count}</span></div>
-                    <div>Last Calibrated: <span className="text-slate-200 font-semibold">{monitoringData.last_trained_at}</span></div>
+                <div className="space-y-4">
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Agent Human Approval Metrics</h3>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <div className="text-slate-400">Approval Rate:</div>
+                        <div className="text-xl font-bold text-emerald-400">{monitoringData.agent_approval_metrics?.approval_rate_pct}%</div>
+                      </div>
+                      <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <div className="text-slate-400">Pending Approvals:</div>
+                        <div className="text-xl font-bold text-amber-400">{monitoringData.agent_approval_metrics?.pending_approvals}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Active Champion Metadata</h3>
+                    <div className="space-y-1 text-xs text-slate-400 bg-slate-950 p-3 rounded-xl border border-slate-800">
+                      <div>Model Version: <span className="text-slate-200 font-mono font-semibold">{monitoringData.model_version}</span></div>
+                      <div>Algorithm: <span className="text-slate-200 font-semibold">{monitoringData.model_algorithm}</span></div>
+                      <div>Trained Samples: <span className="text-slate-200 font-semibold">{monitoringData.training_sample_count}</span></div>
+                      <div>Last Calibrated: <span className="text-slate-200 font-semibold">{monitoringData.last_trained_at}</span></div>
+                    </div>
                   </div>
                 </div>
               </div>

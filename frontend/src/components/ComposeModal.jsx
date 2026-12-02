@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 
 const ComposeModal = ({ isOpen, onClose }) => {
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const [to, setTo] = useState('');
@@ -82,9 +91,14 @@ const ComposeModal = ({ isOpen, onClose }) => {
             />
           </div>
 
-          <button className="btn-primary" style={{ width: '100%', padding: '14px', borderRadius: 14, fontWeight: 800, fontSize: 15 }}>
-            Send Message
-          </button>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <button type="button" onClick={onClose} className="btn-secondary" style={{ flex: 1, padding: '14px', borderRadius: 14, fontWeight: 700, fontSize: 15, justifyContent: 'center' }}>
+              Cancel
+            </button>
+            <button className="btn-primary" style={{ flex: 2, padding: '14px', borderRadius: 14, fontWeight: 800, fontSize: 15, justifyContent: 'center' }}>
+              Send Message
+            </button>
+          </div>
         </div>
       </div>
     </div>

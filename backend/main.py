@@ -141,6 +141,7 @@ from app.routes.superadmin import router as superadmin_router
 from app.routes.research_audit import router as research_audit_router
 from app.routes.dalelq_routes import router as dalelq_router
 from app.routes.intelligence_routes import router as intelligence_router
+from app.routes.domain_schema import router as domain_schema_router
 
 ALL_ROUTERS = [
     auth_router, superadmin_router, user_router, lead_router, voice_router,
@@ -149,7 +150,7 @@ ALL_ROUTERS = [
     whatsapp_router, task_router, forum_router, lead_source_router,
     webhook_router, event_router, automation_router, billing_router,
     system_router, calendar_router, research_audit_router, dalelq_router,
-    intelligence_router
+    intelligence_router, domain_schema_router
 ]
 
 for r in ALL_ROUTERS:

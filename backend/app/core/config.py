@@ -3,6 +3,10 @@
 # Trigger reload: SMTP configuration added
 
 from pathlib import Path
+import os
+
+_backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_env_path = os.path.join(_backend_dir, ".env")
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -45,6 +49,8 @@ class Settings(BaseSettings):
     ML_FORCE_RETRAIN: bool = False
     # Sentiment: Ollama JSON when True; else VADER
     USE_OLLAMA_SENTIMENT: bool = True
+    ENABLE_TRANSFORMER_SENTIMENT: bool = True
+    TRANSFORMER_SENTIMENT_MODEL: str = "cardiffnlp/twitter-roberta-base-sentiment-latest"
     # Background scoring (0 = disabled)
     SCORE_REFRESH_MINUTES: int = 60
     SCORE_REFRESH_BATCH_SIZE: int = 200
@@ -99,7 +105,7 @@ class Settings(BaseSettings):
     S3_SECRET_KEY: str | None = None
     S3_REGION: str = "us-east-1"
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=(_env_path, ".env"), extra="ignore")
 
 # Create one instance — import this everywhere
 settings = Settings()

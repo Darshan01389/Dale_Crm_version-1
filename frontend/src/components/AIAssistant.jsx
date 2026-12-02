@@ -29,15 +29,19 @@ const AIAssistant = () => {
     setLoading(true);
     setShowAnimation(true);
 
-    if (videoRef.current) {
+    if (videoRef.current && videoRef.current.src) {
       videoRef.current.currentTime = 0;
-      videoRef.current.play();
+      videoRef.current.play().catch(() => {});
     }
 
     try {
+      const token = localStorage.getItem('voiceiq_token') || sessionStorage.getItem('voiceiq_token');
       const response = await fetch('/api/ai/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ message: input, history: messages }),
       });
       const data = await response.json();
@@ -316,16 +320,17 @@ const AIAssistant = () => {
       </AnimatePresence>
 
       <motion.button
-        whileHover={{ scale: 1.05 }}
+        whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.95 }}
         onClick={() => setIsOpen(!isOpen)}
+        aria-label="Open AI Assistant"
         style={{
-          width: 64,
-          height: 64,
-          borderRadius: 20,
-          background: 'white',
-          border: '2px solid var(--primary)',
-          boxShadow: '0 8px 24px rgba(79, 70, 229, 0.3)',
+          width: 56,
+          height: 56,
+          borderRadius: '50%',
+          background: 'linear-gradient(135deg, #4F46E5, #06B6D4)',
+          border: '2px solid rgba(255, 255, 255, 0.3)',
+          boxShadow: '0 8px 24px rgba(79, 70, 229, 0.45)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -335,9 +340,9 @@ const AIAssistant = () => {
         }}
       >
         {isOpen ? (
-          <ChevronDown size={28} color="var(--primary)" />
+          <ChevronDown size={26} color="white" />
         ) : (
-          <img src="/salesperson_icon.jpg" style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="AI" />
+          <Bot size={26} color="white" />
         )}
       </motion.button>
     </div>

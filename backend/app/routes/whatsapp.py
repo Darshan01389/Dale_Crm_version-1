@@ -102,12 +102,12 @@ async def simulate_whatsapp(
     """
     from whatsapp_agent.agent import generate_reply
 
-    # Only allow Sales Rep and Team Lead roles
-    allowed_roles = ["Sales Rep", "Team Lead"]
+    # Allow Sales Reps, Team Leads, Managers, and Admins to test/use the simulator
+    allowed_roles = ["Sales Rep", "Team Lead", "Manager", "Owner / Admin", "Sales Admin"]
     if current_user.role not in allowed_roles:
         raise HTTPException(
             status_code=403,
-            detail="WhatsApp Simulator is only available for Sales Rep and Team Lead accounts."
+            detail="WhatsApp Simulator is only available for Sales Rep, Team Lead, Manager, and Admin accounts."
         )
 
     result = generate_reply(
@@ -172,10 +172,10 @@ async def update_whatsapp_number(
     Lets Sales Reps and Team Leads update their Company WhatsApp number
     in Settings. Admin cannot set a number (they don't chat with leads).
     """
-    if current_user.role not in ["Sales Rep", "Team Lead"]:
+    if current_user.role not in ["Sales Rep", "Team Lead", "Manager", "Owner / Admin", "Sales Admin"]:
         raise HTTPException(
             status_code=403,
-            detail="Only Sales Rep and Team Lead accounts can configure a Company WhatsApp number."
+            detail="Only Sales Rep, Team Lead, Manager, and Admin accounts can configure a Company WhatsApp number."
         )
 
     current_user.whatsapp_number = payload.whatsapp_number

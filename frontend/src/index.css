@@ -48,16 +48,16 @@
 }
 
 .dark {
-  --bg: #121417;
-  --bg-subtle: #1A1D22;
-  --bg-surface: #1E2128;
-  --text: #EEEEEE;
-  --text-muted: #9AA0AA;
-  --text-micro: #777777;
-  --border: #2D3340;
-  --border-subtle: #252830;
+  --bg: #070B14;
+  --bg-subtle: #0B1120;
+  --bg-surface: #0F172A;
+  --text: #F8FAFC;
+  --text-muted: #94A3B8;
+  --text-micro: #64748B;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.04);
   --primary: var(--persona-accent);
-  --primary-glow: rgba(79, 70, 229, 0.25);
+  --primary-glow: rgba(99, 102, 241, 0.35);
 }
 
 * {
@@ -148,8 +148,11 @@ button, a, [role="button"] {
 }
 
 .dark .glass {
-  background: rgba(28, 33, 43, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
 /* ── Badge system ──────────────────────────────────────── */
@@ -199,10 +202,28 @@ button, a, [role="button"] {
   border-color: var(--primary);
 }
 
+.dark .card {
+  background: rgba(17, 24, 39, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.dark .card:hover {
+  border-color: rgba(99, 102, 241, 0.4);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 0 15px rgba(99, 102, 241, 0.12);
+}
+
 .card-subtle {
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
+}
+
+.dark .card-subtle {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 /* ── Sidebar ───────────────────────────────────────────── */
@@ -215,27 +236,43 @@ button, a, [role="button"] {
   flex-direction: column;
   height: 100vh;
   z-index: 50;
+  transition: all 0.25s ease;
+}
+
+.dark .sidebar {
+  background: rgba(10, 15, 29, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.4);
 }
 
 .sidebar-link {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
-  border-radius: 10px;
-  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--text-muted);
   text-decoration: none;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
   margin: 2px 12px;
+  position: relative;
 }
 
 .sidebar-link:hover {
   background: var(--bg-subtle);
   color: var(--text);
-  transform: translateX(4px);
+  transform: translateX(3px);
+}
+
+.dark .sidebar-link:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #F8FAFC;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 
 .sidebar-link.active {
@@ -243,6 +280,14 @@ button, a, [role="button"] {
   color: white;
   font-weight: 600;
   box-shadow: 0 4px 12px var(--primary-glow);
+}
+
+.dark .sidebar-link.active {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.95), rgba(99, 102, 241, 0.85));
+  color: #FFFFFF;
+  font-weight: 600;
+  box-shadow: 0 4px 18px rgba(79, 70, 229, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.15);
 }
 
 /* ── Primary button ────────────────────────────────────── */
@@ -527,6 +572,15 @@ button, a, [role="button"] {
   width: 100vw;
   overflow: hidden;
   background: var(--bg-subtle);
+  position: relative;
+}
+
+.dark .app-container {
+  background-color: #070B14;
+  background-image: 
+    radial-gradient(ellipse at 15% 10%, rgba(99, 102, 241, 0.08) 0%, transparent 45%),
+    radial-gradient(ellipse at 85% 90%, rgba(6, 182, 212, 0.06) 0%, transparent 45%),
+    radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.02) 0%, transparent 60%);
 }
 
 .main-content {
@@ -625,10 +679,21 @@ button, a, [role="button"] {
   cursor: pointer;
   padding: 7px 12px 7px 34px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
   background: var(--bg-subtle);
   color: #9CA3AF;
+  transition: all 0.2s ease;
+}
+.dark .header-search {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9CA3AF;
+}
+.dark .header-search:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(99, 102, 241, 0.4);
+  box-shadow: 0 0 15px rgba(99, 102, 241, 0.15);
 }
 .header-search-icon {
   position: absolute;
@@ -647,6 +712,11 @@ button, a, [role="button"] {
   border-radius: 4px;
   font-size: 10px;
   font-weight: 800;
+}
+.dark .header-search-shortcut {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #D1D5DB;
 }
 @media (max-width: 768px) {
   .header-search {
@@ -681,6 +751,14 @@ button, a, [role="button"] {
   flex-shrink: 0;
   position: relative;
   z-index: 40;
+  transition: all 0.25s ease;
+}
+.dark .header-container {
+  background: rgba(10, 15, 29, 0.80);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
 }
 .header-title {
   font-size: 16px;
@@ -705,6 +783,12 @@ button, a, [role="button"] {
   justify-content: center;
   font-weight: 700;
   font-size: 14px;
+  box-shadow: 0 2px 8px var(--primary-glow);
+  transition: all 0.2s ease;
+}
+.dark .profile-avatar {
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 12px var(--primary-glow);
 }
 
 @media (max-width: 768px) {

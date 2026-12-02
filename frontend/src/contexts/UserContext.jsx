@@ -37,6 +37,14 @@ const applyTheme = (role) => {
 export const UserProvider = ({ children }) => {
 
   const [profile, setProfile] = useState(() => {
+    try {
+      const saved = localStorage.getItem('voiceiq_profile');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        applyTheme(parsed.role || 'Sales Rep');
+        return parsed;
+      }
+    } catch (e) {}
     let initialProfile = defaultProfile;
     applyTheme(initialProfile.role);
     return initialProfile;

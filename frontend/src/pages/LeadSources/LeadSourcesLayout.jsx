@@ -6,6 +6,7 @@ const navTabs = [
   { path: '/sources/analytics', label: 'Analytics' },
   { path: '/sources/automation', label: 'Automation Rules' },
   { path: '/sources/webhooks', label: 'Webhooks' },
+  { path: '/data-quality', label: 'Data Quality & Rejected Leads' },
 ];
 
 const LeadSourcesLayout = () => {

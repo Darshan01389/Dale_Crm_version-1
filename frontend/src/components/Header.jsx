@@ -217,10 +217,23 @@ const Header = () => {
   return (
     <header className="header-container">
       {/* Left: page title */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, overflow: 'hidden' }}>
         <h1 className="header-title">
           {title}
         </h1>
+        {/* Live Telemetry Pill */}
+        <div style={{
+          display: 'inline-flex', alignItems: 'center', gap: 5,
+          padding: '3px 8px', borderRadius: 20,
+          background: 'rgba(16, 185, 129, 0.1)',
+          border: '1px solid rgba(16, 185, 129, 0.25)',
+          fontSize: 10, fontWeight: 700, color: '#10B981',
+          letterSpacing: '0.04em', textTransform: 'uppercase',
+          flexShrink: 0
+        }}>
+          <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#10B981', boxShadow: '0 0 6px #10B981' }} />
+          <span>Live Synapse</span>
+        </div>
         {/* Super Admin badge */}
         {profile?.isSuperAdmin && (
           <span style={{
@@ -233,6 +246,7 @@ const Header = () => {
             letterSpacing: '0.05em',
             textTransform: 'uppercase',
             flexShrink: 0,
+            boxShadow: '0 2px 8px rgba(124, 58, 237, 0.3)'
           }}>
             Super Admin
           </span>

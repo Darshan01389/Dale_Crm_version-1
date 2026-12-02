@@ -1,156 +1,409 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  BarChart,
+  Bar,
+  Line,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
+import { TrendingUp, AlertTriangle, CheckCircle2, RefreshCw, Activity } from 'lucide-react';
 
-const MONTHS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
-
-const confStyle = {
-  HIGH_INTENT: { bg: 'rgba(99, 102, 241, 0.1)', color: 'var(--success)', border: 'var(--success)' },
-  STANDARD: { bg: 'var(--bg-subtle)', color: 'var(--text-muted)', border: 'transparent' },
-  RISK: { bg: 'rgba(217, 119, 6, 0.1)', color: 'var(--owner-accent)', border: 'var(--owner-accent)' },
+const formatCurrency = (val) => {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+  const num = Number(val);
+  if (num >= 10000000) return `₹${(num / 10000000).toFixed(2)}Cr`;
+  if (num >= 100000) return `₹${(num / 100000).toFixed(2)}L`;
+  if (num >= 1000) return `₹${(num / 1000).toFixed(1)}K`;
+  return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 };
 
 const Forecast = () => {
-  const [period, setPeriod] = useState('FY 2025-26');
+  const [horizon, setHorizon] = useState(6);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  useEffect(() => {
-    fetchForecast();
-  }, []);
-
-  const fetchForecast = async () => {
+  const fetchForecast = useCallback(async (months) => {
     setLoading(true);
+    setError(null);
     try {
       const token = localStorage.getItem('voiceiq_token');
-      const res = await axios.get('/api/analytics/dashboard?date_range=12 Months', {
-        headers: { Authorization: `Bearer ${token}` }
+      const res = await axios.get(`/api/analytics/forecast?horizon_months=${months}`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
       setData(res.data);
     } catch (err) {
-      console.error("Error fetching forecast:", err);
+      console.error('Error fetching forecast:', err);
+      setError(err.response?.data?.detail || 'Failed to load sales forecast.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  if (loading) return <div style={{ padding: 40 }}>Loading Forecast...</div>;
-  if (!data) return <div style={{ padding: 40 }}>Error loading forecast.</div>;
+  useEffect(() => {
+    fetchForecast(horizon);
+  }, [horizon, fetchForecast]);
 
-  const expectedVal = data.weighted_pipeline_value || 6850000;
-  const bestCaseVal = expectedVal * 1.2;
-  const worstCaseVal = expectedVal * 0.7;
+  if (loading) {
+    return (
+      <div style={{ padding: 40, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <RefreshCw size={18} className="animate-spin" />
+        Running 6-fold rolling-origin forecast models...
+      </div>
+    );
+  }
 
-  // Generate some realistic-looking bars based on real data
-  const FORECAST = [22, 28, 31, 35, 42, 38, 45, 51, 48, 55, 62, 68]; // Scale factors
-  const maxVal = Math.max(...FORECAST) * 1.15;
+  if (error || !data) {
+    return (
+      <div style={{ padding: 40 }}>
+        <div className="card" style={{ padding: 24, borderColor: 'rgba(239, 68, 68, 0.3)' }}>
+          <div style={{ fontWeight: 700, color: '#EF4444', marginBottom: 6 }}>Forecast Unavailable</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>{error || 'No response from forecast API.'}</div>
+          <button
+            onClick={() => fetchForecast(horizon)}
+            style={{
+              padding: '8px 16px',
+              borderRadius: 8,
+              background: 'var(--primary)',
+              color: 'white',
+              border: 'none',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isReady = data.status === 'ready';
+  const combinedSeries = [
+    ...(data.historical_revenue || []).map((h) => ({
+      month: h.month,
+      actual: h.actual_revenue,
+      predicted: null,
+      lower: null,
+      upper: null,
+      dealCount: h.deal_count,
+    })),
+    ...(data.monthly_forecast || []).map((f) => ({
+      month: f.month,
+      actual: null,
+      predicted: f.predicted_revenue,
+      lower: f.lower_bound,
+      upper: f.upper_bound,
+    })),
+  ];
+
+  const evalRows = Object.entries(data.model_evaluation || {}).sort(
+    (a, b) => (a[1]?.rmse ?? Infinity) - (b[1]?.rmse ?? Infinity)
+  );
+  const selectedMetrics = data.selected_model ? data.model_evaluation?.[data.selected_model] : null;
 
   return (
     <div style={{ height: '100%', overflowY: 'auto', background: 'var(--bg)', padding: 40 }} className="custom-scroll animate-in">
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-        
+      <div style={{ maxWidth: 1120, margin: '0 auto' }}>
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 40 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32, flexWrap: 'wrap', gap: 16 }}>
           <div>
-            <h1 className="text-h1" style={{ margin: 0 }}>Forecast</h1>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>AI-driven revenue projections with confidence intervals</div>
+            <h1 className="text-h1" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <TrendingUp size={26} color="var(--primary)" />
+              ML Revenue Forecast
+            </h1>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+              Rolling-origin cross-validated time-series & regression pipeline (Moving Average, Exponential Smoothing, Random Forest, LightGBM)
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {['FY 2025-26', 'FY 2024-25'].map(p => (
-              <button key={p} onClick={() => setPeriod(p)} style={{
-                padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 700,
-                border: '1px solid var(--border)', cursor: 'pointer',
-                background: period === p ? 'var(--primary)' : 'var(--bg-surface)',
-                color: period === p ? 'white' : 'var(--text-muted)',
-              }}>{p}</button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {[3, 6, 12].map((m) => (
+              <button
+                key={m}
+                onClick={() => setHorizon(m)}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: 8,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  border: '1px solid var(--border)',
+                  cursor: 'pointer',
+                  background: horizon === m ? 'var(--primary)' : 'var(--bg-surface)',
+                  color: horizon === m ? 'white' : 'var(--text-muted)',
+                }}
+              >
+                {m} Months
+              </button>
             ))}
           </div>
         </div>
 
-        {/* AI Confidence Band & KPIs */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 24, marginBottom: 40 }}>
-          {/* Chart with Confidence Bands */}
-          <div className="card" style={{ padding: 32 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
-              <h3 className="text-h3" style={{ margin: 0 }}>Revenue Projection</h3>
-              <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, background: 'linear-gradient(to right, #6366F1, #10B981)', borderRadius: 3 }} /> Monthly Projection</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, background: 'rgba(0,0,0,0.05)', border: '1px dashed #666', borderRadius: 3 }} /> Confidence Band</span>
+        {/* Insufficient data banner */}
+        {!isReady && (
+          <div
+            className="card"
+            style={{
+              padding: 20,
+              marginBottom: 24,
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              background: 'rgba(245, 158, 11, 0.08)',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 14,
+            }}
+          >
+            <AlertTriangle size={22} color="#D97706" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)', marginBottom: 4 }}>
+                Insufficient Historical Deal Data for Multi-Fold Forecasting
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                {data.message} Only verified closed-won and pipeline figures from your database are displayed below—no synthetic projections are shown.
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 240, position: 'relative' }}>
-              {MONTHS.map((m, i) => {
-                const COLORS = ['#6366F1', '#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#EF4444'];
-                const color = COLORS[i % COLORS.length];
-                return (
-                  <div key={m} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, height: '100%', position: 'relative' }}>
-                    <div style={{ width: '100%', flex: 1, position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-                      
-                      {/* Confidence Band (Background) */}
-                      <div style={{ 
-                        position: 'absolute', bottom: 0, 
-                        width: '80%', height: `${(FORECAST[i] * 1.15 / maxVal) * 100}%`, 
-                        background: color, opacity: 0.1, borderTop: `1px dashed ${color}`,
-                        borderRadius: '4px 4px 0 0'
-                      }} />
+          </div>
+        )}
 
-                      {/* Expected (Mid) */}
-                      <div style={{ 
-                        position: 'absolute', bottom: 0, 
-                        width: '60%', height: `${(FORECAST[i] / maxVal) * 100}%`, 
-                        background: color, opacity: 0.8,
-                        borderRadius: '4px 4px 0 0',
-                        boxShadow: `0 4px 12px ${color}33`
-                      }} />
-                      
-                    </div>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>{m}</span>
-                  </div>
-                );
-              })}
+        {/* Top KPI Cards */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 28 }}>
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.05em', marginBottom: 6 }}>
+              {isReady ? `PREDICTED REVENUE (${horizon}M)` : 'HISTORICAL WON REVENUE'}
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 900, color: 'var(--primary)', marginBottom: 4 }}>
+              {isReady ? formatCurrency(data.predicted_revenue) : formatCurrency(data.total_historical_revenue)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {data.historical_months_count} historical month(s) in database
             </div>
           </div>
 
-          {/* KPIs */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            {[
-              { label: 'Expected Forecast', value: `₹${(expectedVal / 100000).toFixed(1)}L`, sub: 'Based on current AI signals', color: 'var(--primary)' },
-              { label: 'Best Case', value: `₹${(bestCaseVal / 100000).toFixed(1)}L`, sub: 'If 80% of pipeline closes', color: 'var(--success)' },
-              { label: 'Worst Case', value: `₹${(worstCaseVal / 100000).toFixed(1)}L`, sub: 'If at-risk deals fall through', color: 'var(--owner-accent)' },
-            ].map(k => (
-              <div key={k.label} className="card" style={{ padding: 24, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                <div style={{ fontSize: 11, fontWeight: 900, color: 'var(--text-muted)', letterSpacing: '0.05em', marginBottom: 8 }}>{k.label.toUpperCase()}</div>
-                <div style={{ fontSize: 28, fontWeight: 900, color: k.color, marginBottom: 4 }}>{k.value}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>{k.sub}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* AI Insight */}
-        <div className="card" style={{ padding: 32, border: '1px solid rgba(99, 102, 241, 0.2)', background: 'rgba(99, 102, 241, 0.05)' }}>
-          <div style={{ display: 'flex', gap: 32, alignItems: 'center' }}>
-            <div style={{ 
-              width: 80, height: 80, borderRadius: 20, 
-              background: 'white', border: '1px solid rgba(99, 102, 241, 0.2)', 
-              display: 'flex', alignItems: 'center', justifyContent: 'center', 
-              fontSize: 22, fontWeight: 900, color: '#4338CA',
-              boxShadow: 'var(--shadow-md)',
-              transform: 'rotate(-3deg)'
-            }}>
-              {data.model_accuracy_pct || 88}%
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.05em', marginBottom: 6 }}>
+              {isReady ? '80% CONFIDENCE RANGE' : 'OPEN PIPELINE VALUE'}
             </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <h4 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text)' }}>AI Projection Accuracy</h4>
-              </div>
-              <p style={{ fontSize: 15, color: 'var(--text-muted)', margin: 0, fontWeight: 500, lineHeight: 1.6 }}>
-                Based on historical data and your current pipeline of {data.deals_open} open deals, the AI model has high confidence in the FY 2025-26 projection. 
-                Average win rate of <span style={{ color: 'var(--success)', fontWeight: 700 }}>{data.win_rate_pct || 0}%</span> is being used for weightage.
-              </p>
+            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--success)', marginBottom: 4 }}>
+              {isReady && data.confidence_interval
+                ? `${formatCurrency(data.confidence_interval.lower_total)} – ${formatCurrency(data.confidence_interval.upper_total)}`
+                : formatCurrency(data.open_pipeline_value)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {isReady ? `Empirical residual SD: ${formatCurrency(data.confidence_interval?.residual_std)}` : `${data.open_deals_count} active open deals`}
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.05em', marginBottom: 6 }}>
+              WEIGHTED OPEN PIPELINE
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 900, color: 'var(--text)', marginBottom: 4 }}>
+              {formatCurrency(data.weighted_pipeline_value)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Across {data.open_deals_count} open deals ({formatCurrency(data.open_pipeline_value)} gross)
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.05em', marginBottom: 6 }}>
+              SELECTED MODEL
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: isReady ? '#4338CA' : 'var(--text-muted)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+              {isReady ? <CheckCircle2 size={18} color="#10B981" /> : <Activity size={18} />}
+              {data.selected_model || 'Awaiting 10+ Months'}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {selectedMetrics
+                ? `RMSE: ${formatCurrency(selectedMetrics.rmse)} · MAPE: ${selectedMetrics.mape}%`
+                : `Requires ${data.minimum_required_months} continuous months`}
             </div>
           </div>
         </div>
 
+        {/* Historical & Projected Revenue Chart */}
+        <div className="card" style={{ padding: 28, marginBottom: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+            <div>
+              <h3 className="text-h3" style={{ margin: 0 }}>
+                {isReady ? 'Historical Revenue & ML Projection' : 'Observed Monthly Won Revenue'}
+              </h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                {isReady
+                  ? 'Solid bars represent closed-won historical revenue; dashed line & shaded band show out-of-sample projection'
+                  : 'Monthly closed-won deal totals currently recorded in CRM'}
+              </div>
+            </div>
+          </div>
+
+          {combinedSeries.length === 0 ? (
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+              No closed-won deal revenue recorded yet.
+            </div>
+          ) : (
+            <div style={{ width: '100%', height: 320 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={combinedSeries} margin={{ top: 10, right: 20, left: 10, bottom: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
+                  <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} width={76} />
+                  <Tooltip formatter={(val) => formatCurrency(val)} />
+                  <Legend />
+                  <Bar dataKey="actual" name="Actual Won Revenue" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                  {isReady && (
+                    <>
+                      <Area
+                        type="monotone"
+                        dataKey="upper"
+                        name="80% Upper Bound"
+                        stroke="#10B981"
+                        strokeDasharray="3 3"
+                        fill="rgba(16, 185, 129, 0.12)"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="lower"
+                        name="80% Lower Bound"
+                        stroke="#F59E0B"
+                        strokeDasharray="3 3"
+                        fill="rgba(245, 158, 11, 0.06)"
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="predicted"
+                        name="Forecasted Revenue"
+                        stroke="#10B981"
+                        strokeWidth={3}
+                        dot={{ r: 4 }}
+                      />
+                    </>
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Validation & Model Comparison Grid */}
+        {isReady && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginBottom: 24 }}>
+            {/* Actual vs Predicted Backtest */}
+            <div className="card" style={{ padding: 24 }}>
+              <h3 className="text-h3" style={{ margin: '0 0 6px 0' }}>Actual vs Predicted (6-Fold Validation)</h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 16 }}>
+                Out-of-sample rolling-origin comparison for {data.selected_model} (zero future leakage)
+              </div>
+              <div style={{ width: '100%', height: 260 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.actual_vs_predicted || []} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                    <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 11 }} width={70} />
+                    <Tooltip formatter={(val) => formatCurrency(val)} />
+                    <Legend />
+                    <Bar dataKey="actual" name="Actual" fill="#6366F1" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="predicted" name="Predicted" fill="#10B981" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* 4-Model Evaluation Table */}
+            <div className="card" style={{ padding: 24 }}>
+              <h3 className="text-h3" style={{ margin: '0 0 6px 0' }}>Forecasting Model Comparison</h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 16 }}>
+                Lowest rolling-origin RMSE selects the production forecasting model automatically
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                      <th style={{ padding: '10px 8px' }}>Model</th>
+                      <th style={{ padding: '10px 8px' }}>MAE</th>
+                      <th style={{ padding: '10px 8px' }}>RMSE</th>
+                      <th style={{ padding: '10px 8px' }}>MAPE</th>
+                      <th style={{ padding: '10px 8px' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {evalRows.map(([name, m]) => {
+                      const isWinner = name === data.selected_model;
+                      return (
+                        <tr
+                          key={name}
+                          style={{
+                            borderBottom: '1px solid var(--border)',
+                            background: isWinner ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
+                          }}
+                        >
+                          <td style={{ padding: '10px 8px', fontWeight: isWinner ? 700 : 500 }}>{name}</td>
+                          <td style={{ padding: '10px 8px' }}>{formatCurrency(m.mae)}</td>
+                          <td style={{ padding: '10px 8px' }}>{formatCurrency(m.rmse)}</td>
+                          <td style={{ padding: '10px 8px' }}>{m.mape}%</td>
+                          <td style={{ padding: '10px 8px' }}>
+                            {isWinner ? (
+                              <span
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: 999,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  background: 'rgba(16, 185, 129, 0.16)',
+                                  color: '#047857',
+                                }}
+                              >
+                                Selected
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Evaluated</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Monthly Forecast Table */}
+        {isReady && (data.monthly_forecast || []).length > 0 && (
+          <div className="card" style={{ padding: 24 }}>
+            <h3 className="text-h3" style={{ margin: '0 0 14px 0' }}>Monthly Forecast Breakdown ({horizon}-Month Horizon)</h3>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                    <th style={{ padding: '8px 10px' }}>Month</th>
+                    <th style={{ padding: '8px 10px' }}>Predicted Revenue</th>
+                    <th style={{ padding: '8px 10px' }}>80% Lower Bound</th>
+                    <th style={{ padding: '8px 10px' }}>80% Upper Bound</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.monthly_forecast.map((row) => (
+                    <tr key={row.month} style={{ borderBottom: '1px solid var(--border)' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 600 }}>{row.month}</td>
+                      <td style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--primary)' }}>
+                        {formatCurrency(row.predicted_revenue)}
+                      </td>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>{formatCurrency(row.lower_bound)}</td>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>{formatCurrency(row.upper_bound)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

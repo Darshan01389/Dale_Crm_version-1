@@ -20,6 +20,7 @@ import LogCallModal from '../components/LogCallModal';
 
 import SelfHostedDialer from '../components/SelfHostedDialer';
 import HumanApprovalDrawer from '../components/HumanApprovalDrawer';
+import PredictionFeedbackWidget from '../components/PredictionFeedbackWidget';
 import { useToast } from '../contexts/ToastContext';
 
 
@@ -1119,6 +1120,14 @@ const LeadDetails = () => {
               </div>
 
             </div>
+
+            {lead?.id && (
+              <PredictionFeedbackWidget
+                leadId={lead.id}
+                targetId={lead.ai_score !== undefined ? `lead-score:${Math.round((lead.ai_score || 0) * 100)}%` : undefined}
+                theme="light"
+              />
+            )}
 
           </div>
 

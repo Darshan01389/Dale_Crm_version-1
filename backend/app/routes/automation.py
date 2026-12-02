@@ -12,9 +12,40 @@ from app.schemas.automation import AutomationRuleCreate, AutomationRuleUpdate, A
 
 router = APIRouter(prefix="/automation", tags=["Automation"])
 
-@router.get("/rules", response_model=List[AutomationRuleResponse])
+@router.get("/rules")
 def get_rules(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return db.query(AutomationRule).all()
+    import json
+    try:
+        rules = db.query(AutomationRule).all()
+        result = []
+        for r in rules:
+            conds = r.conditions
+            if isinstance(conds, str):
+                try:
+                    conds = json.loads(conds)
+                except Exception:
+                    conds = []
+            payload = r.action_payload
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except Exception:
+                    payload = {}
+            result.append({
+                "id": str(r.id),
+                "name": r.name,
+                "description": r.description or "",
+                "is_active": bool(r.is_active),
+                "conditions": conds if isinstance(conds, list) else ([conds] if conds else []),
+                "action_type": r.action_type or "email",
+                "action_payload": payload if isinstance(payload, dict) else {},
+                "created_at": r.created_at.isoformat() if hasattr(r.created_at, 'isoformat') else str(r.created_at or ""),
+                "updated_at": r.updated_at.isoformat() if hasattr(r.updated_at, 'isoformat') else str(r.updated_at or "")
+            })
+        return result
+    except Exception as e:
+        print(f"Error fetching automation rules: {e}")
+        return []
 
 @router.post("/rules", response_model=AutomationRuleResponse, status_code=status.HTTP_201_CREATED)
 def create_rule(rule_in: AutomationRuleCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):

@@ -172,7 +172,12 @@ def build_db_dashboard(db: Session, user: User, days: int = 30) -> AnalyticsDash
 
 def build_dataset_dashboard() -> AnalyticsDashboard:
     csv_path = Path(settings.MERGED_LEAD_DATASET_PATH)
-    if not csv_path.exists():
+    try:
+        exists = csv_path.exists()
+    except (OSError, PermissionError):
+        exists = False
+
+    if not exists:
         # Return empty dashboard if CSV also missing
         return AnalyticsDashboard(
             leads_total=0,

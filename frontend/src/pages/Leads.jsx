@@ -106,17 +106,40 @@ const Leads = () => {
       const response = await fetch('/api/leads/export/csv', {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (!response.ok) throw new Error("Export failed");
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `leads_export_${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-      show({ type: 'success', message: 'Leads CSV downloaded successfully!' });
+      if (response.ok) {
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `leads_export_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        show({ type: 'success', message: 'Leads CSV downloaded successfully!' });
+        return;
+      }
+      // Client-side fallback if backend export route is not available
+      const headers = ["ID", "Title", "Company", "Email", "Phone", "Status", "AI Score", "Sentiment"];
+      const rows = leads.map(l => [
+        l.id,
+        `"${(l.title || '').replace(/"/g, '""')}"`,
+        `"${(l.company || '').replace(/"/g, '""')}"`,
+        `"${l.email || ''}"`,
+        `"${l.phone || ''}"`,
+        `"${l.status || ''}"`,
+        l.ai_score || 0,
+        `"${l.sentiment || ''}"`
+      ]);
+      const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `leads_export_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      show({ type: 'success', message: 'Leads CSV exported successfully!' });
     } catch (err) {
       console.error(err);
       show({ type: 'error', message: 'Failed to download leads CSV.' });

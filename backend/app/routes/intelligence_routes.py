@@ -31,6 +31,7 @@ from app.services.ingestion_service import IngestionService
 from app.ml.conversion_engine import conversion_ml_service
 from app.ml.priority_engine import DynamicLeadPriorityEngine
 from app.ml.conversation_intelligence import ConversationIntelligenceEngine
+from app.ml.sentiment_transformer import TransformerSentimentClassifier
 from app.ml.xai_service import xai_service
 from app.services.decision_engine import DecisionEngine
 from app.services.agent_orchestrator import AgentOrchestrator
@@ -76,6 +77,145 @@ def batch_ingest_endpoint(
     )
 
 
+class RawIngestPayload(BaseModel):
+    channel: str = Field(..., description="google_forms | external_db | website_form | social_ads | csv_excel | external_api | manual")
+    source_platform: Optional[str] = None
+    record: Dict[str, Any]
+    quarantine_duplicates: bool = True
+
+
+@router.post("/ingest/raw")
+def ingest_raw_with_quarantine(
+    payload: RawIngestPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Validates raw lead payload across channels; ingests clean records or persists
+    invalid/duplicate records into the RejectedLead queue for user correction.
+    """
+    return IngestionService.ingest_raw_record_or_quarantine(
+        db=db,
+        raw=payload.record,
+        channel=payload.channel,
+        owner_id=current_user.id,
+        company_id=current_user.company_id,
+        source_platform=payload.source_platform,
+        quarantine_duplicates=payload.quarantine_duplicates,
+    )
+
+
+@router.get("/rejected-leads")
+def list_rejected_leads_queue(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    reason_filter: Optional[str] = Query(None, alias="reason"),
+    channel_filter: Optional[str] = Query(None, alias="channel"),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return {
+        "records": IngestionService.list_rejected_leads(
+            db,
+            company_id=current_user.company_id,
+            status_filter=status_filter,
+            reason_filter=reason_filter,
+            channel_filter=channel_filter,
+            limit=limit,
+        ),
+        "stats": IngestionService.get_rejected_stats(db, company_id=current_user.company_id),
+    }
+
+
+@router.get("/rejected-leads/stats")
+def get_rejected_leads_stats(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return IngestionService.get_rejected_stats(db, company_id=current_user.company_id)
+
+
+class RejectedLeadUpdate(BaseModel):
+    updated_payload: Dict[str, Any]
+
+
+@router.patch("/rejected-leads/{record_id}")
+def update_rejected_lead_record(
+    record_id: UUID,
+    payload: RejectedLeadUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    rec = IngestionService.update_rejected_record(
+        db=db,
+        record_id=record_id,
+        updated_payload=payload.updated_payload,
+        actor_name=current_user.name,
+        company_id=current_user.company_id,
+    )
+    if not rec:
+        raise HTTPException(status_code=404, detail="Rejected lead record not found")
+    return rec
+
+
+@router.post("/rejected-leads/{record_id}/revalidate")
+def revalidate_rejected_lead_record(
+    record_id: UUID,
+    check_duplicate: bool = Query(True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    rec = IngestionService.revalidate_rejected_record(
+        db=db,
+        record_id=record_id,
+        actor_name=current_user.name,
+        company_id=current_user.company_id,
+        check_duplicate=check_duplicate,
+    )
+    if not rec:
+        raise HTTPException(status_code=404, detail="Rejected lead record not found")
+    return rec
+
+
+@router.post("/rejected-leads/{record_id}/reingest")
+def reingest_rejected_lead_record(
+    record_id: UUID,
+    override_duplicate: bool = Query(False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    res = IngestionService.reingest_rejected_record(
+        db=db,
+        record_id=record_id,
+        owner_id=current_user.id,
+        actor_name=current_user.name,
+        company_id=current_user.company_id,
+        override_duplicate=override_duplicate,
+    )
+    if not res.get("success") and res.get("error") == "Rejected record not found":
+        raise HTTPException(status_code=404, detail="Rejected lead record not found")
+    return res
+
+
+@router.post("/rejected-leads/{record_id}/dismiss")
+def dismiss_rejected_lead_record(
+    record_id: UUID,
+    reason: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    rec = IngestionService.dismiss_rejected_record(
+        db=db,
+        record_id=record_id,
+        actor_name=current_user.name,
+        company_id=current_user.company_id,
+        reason=reason,
+    )
+    if not rec:
+        raise HTTPException(status_code=404, detail="Rejected lead record not found")
+    return rec
+
+
 @router.get("/interactions/{lead_id}", response_model=List[CustomerInteractionResponse])
 def get_customer_interactions(
     lead_id: UUID,
@@ -95,8 +235,39 @@ def get_customer_interactions(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# MODULE 3: INTELLIGENT LEAD SCORING (CONVERSION PROBABILITY & LEAD PRIORITY)
+# MODULE 3: INTELLIGENT LEAD SCORING (CONVERSION PROBABILITY, QUALITY & PRIORITY)
 # ─────────────────────────────────────────────────────────────────────────────
+
+@router.get("/scoring/models/comparison")
+def get_scoring_model_comparison(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Returns benchmark comparison across Logistic Regression, Random Forest, CatBoost,
+    and LightGBM across all 10 metrics, 5-fold CV, calibration details, and LODO domain evaluation.
+    """
+    return conversion_ml_service.get_model_comparison_summary()
+
+
+@router.post("/scoring/domain-evaluation")
+def run_domain_generalization_evaluation(
+    algorithm: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Executes Leave-One-Domain-Out evaluation across Education, Real Estate,
+    Automobile, and Financial Services using the champion (or specified) model.
+    """
+    summary = conversion_ml_service.get_model_comparison_summary()
+    target_algo = algorithm or summary.get("champion_model") or "CatBoost"
+    domain_results = conversion_ml_service.evaluate_leave_one_domain_out(algorithm=target_algo)
+    if conversion_ml_service.bundle is not None:
+        conversion_ml_service.bundle["domain_generalization"] = domain_results
+    return {
+        "algorithm": target_algo,
+        "domain_generalization": domain_results,
+    }
+
 
 @router.get("/scoring/{lead_id}")
 def get_lead_scoring(
@@ -105,9 +276,10 @@ def get_lead_scoring(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Returns separate outputs:
-    1. Conversion Probability (ML classification estimation [0.0%, 100.0%])
-    2. Dynamic Lead Priority (Independent HIGH/MEDIUM/LOW priority score + explicit reasons)
+    Returns three strictly decoupled outputs:
+    1. Conversion Probability (Calibrated ML classification [0.0%, 100.0%])
+    2. Lead Quality Score (Profile completeness, contactability & commercial fit [0-100])
+    3. Dynamic Lead Priority (Independent HIGH/MEDIUM/LOW priority score + urgency + reasons)
     """
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
@@ -116,8 +288,12 @@ def get_lead_scoring(
     lead_dict = {
         "id": str(lead.id),
         "title": lead.title,
+        "email": lead.email,
+        "phone": lead.phone,
+        "lead_company_name": lead.lead_company_name,
         "status": lead.status,
         "source": lead.source,
+        "source_platform": lead.source_platform,
         "occupation": lead.occupation,
         "education": lead.education,
         "deal_value": lead.deal_value or 0.0,
@@ -128,6 +304,7 @@ def get_lead_scoring(
 
     conv_result = conversion_ml_service.predict_conversion_probability(lead_dict, db=db)
     conv_prob = conv_result["conversion_probability"]
+    quality_result = conversion_ml_service.calculate_lead_quality(lead_dict)
 
     priority_result = DynamicLeadPriorityEngine.calculate_priority(
         lead_dict,
@@ -141,6 +318,7 @@ def get_lead_scoring(
         "lead_title": lead.title,
         "status": lead.status,
         "conversion_probability": conv_result,
+        "lead_quality": quality_result,
         "dynamic_lead_priority": priority_result,
     }
 
@@ -178,9 +356,19 @@ def recalculate_scoring(
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TextAnalysisRequest(BaseModel):
-    text: str = Field(..., min_length=2)
+    text: str = Field(..., min_length=1)
     lead_id: Optional[UUID] = None
     title: Optional[str] = None
+    messages: Optional[List[Dict[str, Any]]] = None
+    model_mode: str = Field("auto", description="auto | vader")
+
+
+@router.get("/conversation/model-comparison")
+def compare_conversation_sentiment_models(
+    current_user: User = Depends(get_current_user),
+):
+    """Compare VADER baseline vs Hugging Face Transformer sentiment models using Macro-F1."""
+    return TransformerSentimentClassifier.compare_macro_f1()
 
 
 @router.post("/conversation/analyze")
@@ -191,14 +379,16 @@ def analyze_conversation_text(
 ):
     """
     NLP conversation intelligence returning:
-    - Overall sentiment (Positive/Negative/Neutral)
-    - Aspect-based sentiment analysis (quality, pricing, service, delivery, requirements, competitors)
-    - Identified customer objections
-    - Customer intent & interests
-    - Conversation summary
+    - Dual Transformer + VADER 3-class sentiment
+    - Message-level sentiment timeline & trend
+    - Explicit BANT extraction (Budget, Authority, Need, Timeline)
+    - Buying signals, objections, customer intent, aspect sentiments, summary & recommended next action
     """
     result = ConversationIntelligenceEngine.analyze_communication(
-        payload.text, title=payload.title
+        payload.text,
+        title=payload.title,
+        messages=payload.messages,
+        model_mode=payload.model_mode,
     )
 
     # If lead_id is provided, optionally store conversation insight
@@ -499,16 +689,25 @@ def get_monitoring_dashboard(
     return MonitoringService.get_monitoring_dashboard(db, company_id=current_user.company_id)
 
 
+@router.get("/monitoring/drift")
+def get_drift_metrics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Automated PSI and Kolmogorov-Smirnov drift detection across lead features and prediction confidence."""
+    return MonitoringService.compute_drift_report(db, company_id=current_user.company_id)
+
+
 @router.post("/monitoring/retrain")
 def trigger_supervised_retraining(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """
-    Triggers supervised model retraining and champion selection.
-    Strictly restricted to Admin and Manager roles.
+    Triggers candidate model training + held-out promotion gate evaluation.
+    Only promotes if candidate improves over active champion.
     """
-    allowed_roles = ["Owner / Admin", "Sales Admin", "Super Admin", "Manager"]
+    allowed_roles = ["Owner / Admin", "Owner", "Admin", "Sales Admin", "Super Admin", "Manager"]
     if current_user.role not in allowed_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -523,9 +722,25 @@ def trigger_supervised_retraining(
 class FeedbackRequest(BaseModel):
     lead_id: UUID
     feedback_type: str = Field(..., description="PREDICTION_ACCURACY, RECOMMENDATION_USEFULNESS, PRIORITY_CORRECTION")
-    rating: Optional[int] = Field(None, ge=1, le=5)
+    target_id: Optional[str] = None
+    rating: Optional[int] = Field(None, ge=-1, le=5)
     comment: Optional[str] = None
     actual_outcome: Optional[str] = None
+
+
+@router.get("/feedback")
+def list_user_feedback(
+    lead_id: Optional[UUID] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Retrieve feedback history for model predictions and recommendations."""
+    return {
+        "feedback": MonitoringService.list_feedback(
+            db, lead_id=lead_id, company_id=current_user.company_id, limit=limit
+        )
+    }
 
 
 @router.post("/feedback", status_code=status.HTTP_201_CREATED)
@@ -546,5 +761,6 @@ def submit_user_feedback(
         rating=payload.rating,
         comment=payload.comment,
         actual_outcome=payload.actual_outcome,
+        target_id=payload.target_id,
     )
     return {"success": True, "feedback_id": str(fb.id), "message": "Feedback recorded."}

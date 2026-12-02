@@ -314,12 +314,13 @@ def test_monitoring_dashboard_and_retraining(db: Session):
     assert "agent_approval_metrics" in dash
     assert "recent_audit_trail" in dash
 
-    # Test supervised retraining
+    # Test supervised retraining with promotion gate
     retrain_res = MonitoringService.retrain_model_supervised(db, actor_name="Director of Data")
     assert retrain_res["success"] is True
     assert "version_tag" in retrain_res
+    assert retrain_res["lifecycle_event"] in ("MODEL_PROMOTED", "RETAINED_EXISTING")
 
-    # Check new ModelVersion registered in DB
+    # Check candidate ModelVersion registered in DB with proper active flag matching gate outcome
     m_ver = db.query(ModelVersion).filter(ModelVersion.version_tag == retrain_res["version_tag"]).first()
     assert m_ver is not None
-    assert m_ver.is_active is True
+    assert m_ver.is_active is bool(retrain_res["promoted"])

@@ -17,13 +17,7 @@ if config.config_file_name is not None:
 
 # Import models to register metadata
 from app.core.database import Base
-from app.models import (
-    user, team, company, lead, deal, activity, 
-    pipeline_stage, voice_recording, forum_post, 
-    lead_source, webhook_log, campaign, utm_tracking, 
-    website_event, campaign_metric, automation_rule, 
-    billing, password_reset, forum_reply, calendar_event
-)
+import app.models  # noqa: F401  # Registers all ORM models on Base.metadata
 
 target_metadata = Base.metadata
 

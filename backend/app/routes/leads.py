@@ -45,7 +45,7 @@ def export_leads_csv(
         writer.writerow([
             str(l.id),
             l.title or "",
-            l.name or "",
+            l.lead_company_name or l.title or "",
             l.phone or "",
             l.email or "",
             l.company or "",

@@ -145,10 +145,30 @@ class DynamicLeadPriorityEngine:
         total_score = sum(breakdown.values())
         total_score = max(5.0, min(99.0, total_score))
 
-        # Determine Priority Category
-        if total_score >= cls.HIGH_THRESHOLD:
+        # Determine Priority Category (respect tenant DomainSchemaConfig thresholds if present)
+        high_th = cls.HIGH_THRESHOLD
+        med_th = cls.MEDIUM_THRESHOLD
+        company_id = lead_dict.get("company_id")
+        if db is not None and company_id is not None:
+            try:
+                from app.models.domain_schema import DomainSchemaConfig
+                cfg = (
+                    db.query(DomainSchemaConfig)
+                    .filter(
+                        DomainSchemaConfig.company_id == company_id,
+                        DomainSchemaConfig.is_active == True,
+                    )
+                    .first()
+                )
+                if cfg and isinstance(cfg.priority_thresholds, dict):
+                    high_th = float(cfg.priority_thresholds.get("high_min", high_th))
+                    med_th = float(cfg.priority_thresholds.get("medium_min", med_th))
+            except Exception:
+                pass
+
+        if total_score >= high_th:
             priority_level = "HIGH"
-        elif total_score >= cls.MEDIUM_THRESHOLD:
+        elif total_score >= med_th:
             priority_level = "MEDIUM"
         else:
             priority_level = "LOW"

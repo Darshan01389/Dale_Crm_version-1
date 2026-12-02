@@ -18,6 +18,8 @@ import { ToastProvider } from './contexts/ToastContext';
 
 import { PersonaProvider } from './contexts/PersonaContext';
 
+import AIAssistant from './components/AIAssistant';
+
 
 
 // Load Auth pages instantly
@@ -104,6 +106,10 @@ const SuperAdminCommunity = React.lazy(() => import('./pages/SuperAdminCommunity
 
 const IntelligenceHub = React.lazy(() => import('./pages/IntelligenceHub'));
 
+const DataQualityRejectedLeads = React.lazy(() => import('./pages/DataQualityRejectedLeads'));
+
+const DatabaseAnalytics = React.lazy(() => import('./pages/DatabaseAnalytics'));
+
 
 
 // mobile detection hook
@@ -165,6 +171,8 @@ const AppShell = ({ children }) => (
       <MobileNav />
 
     </div>
+
+    <AIAssistant />
 
   </div>
 
@@ -259,11 +267,9 @@ const App = () => {
       <Routes>
 
         {/* Public */}
-
         <Route path="/login"    element={<Login />} />
-
         <Route path="/register" element={<Register />} />
-
+        <Route path="/signup"   element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
 
         <Route path="/reset-password" element={<ResetPassword />} />
@@ -336,13 +342,18 @@ const App = () => {
 
         {protected_route('/inbox',       GlobalInbox,     ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
-        {protected_route('/leads',       Leads,           ['Sales Rep', 'Sales', 'Team Lead', 'Manager'])}
+        {protected_route('/leads',       Leads,           ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
         {protected_route('/intelligence', IntelligenceHub, ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
-        {protected_route('/today',       Today,           ['Sales Rep', 'Sales', 'Team Lead', 'Manager'])}
+        {protected_route('/data-quality', DataQualityRejectedLeads, ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
-        {protected_route('/coach',       CallCoach,       ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
+        {protected_route('/database-analytics', DatabaseAnalytics, ['Owner / Admin', 'Sales Admin'])}
+
+        {protected_route('/today',       Today,           ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
+
+        {protected_route('/coach',       CallCoach,       ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
+        {protected_route('/calls',       CallCoach,       ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
         {protected_route('/forecast',    Forecast,        ['Owner / Admin', 'Sales Admin'])}
 
@@ -352,7 +363,7 @@ const App = () => {
 
         {protected_route('/calendar',    Calendar,        ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
-        {protected_route('/leads/:id',   LeadDetails,     ['Sales Rep', 'Sales', 'Team Lead', 'Manager'])}
+        {protected_route('/leads/:id',   LeadDetails,     ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'])}
 
         
 

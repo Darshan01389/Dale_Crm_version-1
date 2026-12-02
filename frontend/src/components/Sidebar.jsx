@@ -238,7 +238,7 @@ const navItems = [
 
     label: 'Kanban',
 
-    roles: ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
+    roles: ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
 
     icon: (
 
@@ -258,7 +258,7 @@ const navItems = [
 
     label: 'Call Coach',
 
-    roles: ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
+    roles: ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
 
     icon: (
 
@@ -278,7 +278,7 @@ const navItems = [
 
     label: 'Calendar',
 
-    roles: ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
+    roles: ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
 
     icon: (
 
@@ -334,6 +334,46 @@ const navItems = [
 
   },
 
+  {
+
+    path: '/data-quality',
+
+    label: 'Data Quality & Rejected',
+
+    roles: ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
+
+    icon: (
+
+      <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+
+      </svg>
+
+    ),
+
+  },
+
+  {
+
+    path: '/database-analytics',
+
+    label: 'DB & Query Analytics',
+
+    roles: ['Owner / Admin', 'Sales Admin'],
+
+    icon: (
+
+      <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
+
+      </svg>
+
+    ),
+
+  },
+
 
 
   {
@@ -382,7 +422,7 @@ const navItems = [
 
     label: 'Team Reports',
 
-    roles: ['Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
+    roles: ['Sales Rep', 'Sales', 'Team Lead', 'Manager', 'Owner / Admin', 'Sales Admin'],
 
     icon: (
 
@@ -542,27 +582,27 @@ const Sidebar = () => {
 
       {/* Logo */}
 
-      <div style={{ padding: '32px 24px 24px' }}>
+      <div style={{ padding: '24px 20px 20px' }}>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
 
           <div style={{
 
-            width: 40, height: 40, borderRadius: 12,
+            width: 42, height: 42, borderRadius: 12,
 
-            background: 'var(--primary)',
+            background: 'linear-gradient(135deg, #4F46E5, #06B6D4)',
 
             display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
 
-            boxShadow: '0 4px 12px var(--primary-glow)',
+            boxShadow: '0 4px 16px rgba(79, 70, 229, 0.45)',
 
-            transform: 'rotate(-3deg)'
+            transform: 'rotate(-2deg)'
 
           }}>
 
-            <svg width="20" height="20" fill="none" viewBox="0 0 24 24">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24">
 
-              <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.9"/>
+              <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.95"/>
 
             </svg>
 
@@ -570,16 +610,24 @@ const Sidebar = () => {
 
           <div>
 
-            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.03em', lineHeight: 1 }}>
-
-              DaleIQ
-
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.03em', lineHeight: 1 }}>
+                DaleIQ
+              </div>
+              <span style={{
+                fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 6,
+                background: 'rgba(99, 102, 241, 0.15)', color: '#818CF8', border: '1px solid rgba(99, 102, 241, 0.3)',
+                letterSpacing: '0.04em'
+              }}>
+                v2.0
+              </span>
             </div>
 
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, fontWeight: 600, letterSpacing: '0.02em', textTransform: 'uppercase' }}>
-
-              Intelligence
-
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 4 }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10B981', boxShadow: '0 0 8px #10B981', display: 'inline-block' }} />
+              <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                AI Active
+              </div>
             </div>
 
           </div>
@@ -716,17 +764,17 @@ const Sidebar = () => {
 
       {/* User profile at bottom */}
 
-      <div style={{ padding: '16px 12px', borderTop: '1px solid var(--border)' }}>
+      <div style={{ padding: '14px 12px', borderTop: '1px solid var(--border)' }}>
 
         <div style={{
 
-          display: 'flex', alignItems: 'center', gap: 12,
+          display: 'flex', alignItems: 'center', gap: 10,
 
-          padding: '12px', borderRadius: 14, cursor: 'pointer',
+          padding: '10px 12px', borderRadius: 12, cursor: 'pointer',
 
           transition: 'all 0.2s ease',
 
-          background: 'var(--bg-subtle)',
+          background: 'rgba(255, 255, 255, 0.03)',
 
           border: '1px solid var(--border-subtle)'
 
@@ -734,15 +782,19 @@ const Sidebar = () => {
 
           onMouseEnter={e => {
 
-            e.currentTarget.style.background = 'var(--bg-surface)';
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)';
 
-            e.currentTarget.style.boxShadow = 'var(--shadow-md)';
+            e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.3)';
+
+            e.currentTarget.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.2)';
 
           }}
 
           onMouseLeave={e => {
 
-            e.currentTarget.style.background = 'var(--bg-subtle)';
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+
+            e.currentTarget.style.borderColor = 'var(--border-subtle)';
 
             e.currentTarget.style.boxShadow = 'none';
 
@@ -754,13 +806,15 @@ const Sidebar = () => {
 
             width: 36, height: 36, borderRadius: 10,
 
-            background: 'var(--primary)',
+            background: 'linear-gradient(135deg, #4F46E5, #6366F1)',
 
             display: 'flex', alignItems: 'center', justifyContent: 'center',
 
             fontSize: 14, fontWeight: 700, color: 'white', flexShrink: 0,
 
-            boxShadow: '0 4px 8px var(--primary-glow)'
+            boxShadow: '0 2px 10px rgba(79, 70, 229, 0.4)',
+
+            border: '1px solid rgba(255, 255, 255, 0.2)'
 
           }}>
 

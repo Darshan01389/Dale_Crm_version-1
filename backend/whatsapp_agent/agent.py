@@ -68,7 +68,10 @@ Message: """
 
 
 def _llm_call(messages: list, max_tokens: int = 300) -> str:
-    """Make a direct API call to NVIDIA NIM Llama 3.1 70B."""
+    """Make a direct API call to NVIDIA NIM Llama 3.1 70B with fast fallback."""
+    if not settings.USE_OLLAMA_FOR_ALL or not settings.NVIDIA_API_KEY:
+        raise ValueError("Ollama/NVIDIA NIM is not enabled in offline demo mode")
+
     url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/v1/chat/completions"
     body = {
         "model": settings.OLLAMA_MODEL,
@@ -86,7 +89,7 @@ def _llm_call(messages: list, max_tokens: int = 300) -> str:
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with urllib.request.urlopen(req, timeout=5) as resp:
         payload = json.loads(resp.read().decode("utf-8"))
     return payload["choices"][0]["message"]["content"].strip()
 
@@ -147,8 +150,13 @@ def save_message(
 def _detect_handoff_needed(incoming_message: str) -> bool:
     """
     Fast check: does the lead's message signal high interest / need for human contact?
-    Uses a lightweight LLM call with max_tokens=3 for speed.
+    Uses a lightweight LLM call with max_tokens=5 for speed, with keyword fallback for resilience.
     """
+    high_intent_keywords = [
+        "speak to someone", "speak with someone", "call me", "more details", "pricing", "quote",
+        "interested", "ready to proceed", "let's talk", "talk to sales", "who can i call",
+        "demo", "contact", "proposal"
+    ]
     try:
         result = _llm_call(
             [{"role": "user", "content": HANDOFF_DETECTION_PROMPT + incoming_message}],
@@ -156,8 +164,9 @@ def _detect_handoff_needed(incoming_message: str) -> bool:
         )
         return "YES" in result.upper()
     except Exception:
-        # If detection fails, default to NOT triggering handoff to avoid spam
-        return False
+        # Fallback to deterministic keyword matching if LLM is offline or unconfigured
+        msg_lower = incoming_message.lower()
+        return any(k in msg_lower for k in high_intent_keywords)
 
 
 def generate_reply(

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useToast } from '../contexts/ToastContext';
+import DomainSchemaBuilder from '../components/DomainSchemaBuilder';
 
 const TABS = ['Organisation', 'Channels', 'Billing & Plan', 'Data Export', 'Security'];
 
@@ -309,12 +310,17 @@ const OrgSettings = () => {
         </section>
 
         {/* Pipeline template */}
-        <section style={{ borderTop: '1px solid var(--border)', paddingTop: 32 }}>
+        <section style={{ borderTop: '1px solid var(--border)', paddingTop: 32, marginBottom: 40 }}>
           <h3 className="text-h3" style={{ marginBottom: 8 }}>Pipeline Template</h3>
           <p style={{ fontSize: 13, color: 'var(--warning)', marginBottom: 12 }}>⚠ Changing this may affect your existing stage names.</p>
           <select className="input" value={pipeline} onChange={e => { setPipeline(e.target.value); show({ type: 'success', message: 'Pipeline template updated.' }); }} style={{ maxWidth: 320 }}>
             {PIPELINE_OPTIONS.map(o => <option key={o}>{o}</option>)}
           </select>
+        </section>
+
+        {/* Configurable Domain Schema Builder */}
+        <section style={{ borderTop: '1px solid var(--border)', paddingTop: 32 }}>
+          <DomainSchemaBuilder />
         </section>
       </div>
     </div>

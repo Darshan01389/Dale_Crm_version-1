@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -7,6 +7,7 @@ from app.models.user import User
 from app.schemas.analytics import AnalyticsDashboard, ModelTrainingMetrics
 from app.services import analytics_service
 from app.ml.predictor import train_and_evaluate
+from app.ml.forecasting import sales_forecasting_service
 from app.models.ai_recommendation import AIRecommendation
 from app.services.ai_campaign_optimizer import generate_campaign_insights
 
@@ -69,3 +70,17 @@ def trigger_ai_insights_generation(
     """Manually trigger AI insight generation."""
     insights = generate_campaign_insights(db, force_refresh=True)
     return {"status": "success", "generated": len(insights)}
+
+
+@router.get("/forecast")
+def get_sales_forecast(
+    horizon_months: int = Query(6, ge=1, le=24, description="Number of future months to project"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Real ML sales revenue forecast with 6-fold rolling-origin validation and model comparison."""
+    return sales_forecasting_service.forecast_from_db(
+        db=db,
+        current_user=current_user,
+        horizon_months=horizon_months,
+    )

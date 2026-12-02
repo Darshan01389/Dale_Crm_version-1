@@ -58,6 +58,32 @@ class ConfidenceCalibrator:
         calibrated_prob = 1.0 / (1.0 + np.exp(-scaled_logit))
         return float(np.clip(calibrated_prob, 0.0, 1.0))
 
+    def fit_temperature_scaling(self, raw_scores: np.ndarray, ground_truth: np.ndarray) -> float:
+        """
+        Fits optimal scalar temperature T > 0 on validation probabilities to minimize NLL (log-loss).
+        """
+        from scipy.optimize import minimize_scalar
+
+        clipped = np.clip(np.asarray(raw_scores, dtype=np.float64), 1e-5, 1.0 - 1e-5)
+        logits = np.log(clipped / (1.0 - clipped))
+        y = np.asarray(ground_truth, dtype=np.float64)
+
+        def nll(temp: float) -> float:
+            scaled = logits / max(0.05, temp)
+            probs = np.clip(1.0 / (1.0 + np.exp(-scaled)), 1e-6, 1.0 - 1e-6)
+            return float(-np.mean(y * np.log(probs) + (1.0 - y) * np.log(1.0 - probs)))
+
+        res = minimize_scalar(nll, bounds=(0.1, 10.0), method="bounded")
+        best_temp = float(res.x) if res.success else 1.0
+        self.temperature = round(best_temp, 4)
+        return self.temperature
+
+    def apply_temperature_scaling(self, raw_scores: np.ndarray, temperature: Optional[float] = None) -> np.ndarray:
+        temp = max(0.05, float(temperature if temperature is not None else self.temperature))
+        clipped = np.clip(np.asarray(raw_scores, dtype=np.float64), 1e-5, 1.0 - 1e-5)
+        logits = np.log(clipped / (1.0 - clipped))
+        return np.clip(1.0 / (1.0 + np.exp(-(logits / temp))), 0.0, 1.0)
+
     def fit_isotonic(self, raw_scores: np.ndarray, ground_truth: np.ndarray):
         """Fits IsotonicRegression on validation split and saves artifact."""
         from sklearn.isotonic import IsotonicRegression
@@ -70,6 +96,29 @@ class ConfidenceCalibrator:
         os.makedirs(ARTIFACT_DIR, exist_ok=True)
         joblib.dump(iso, CALIBRATOR_PATH)
         logger.info("Fitted and saved Isotonic calibrator to %s", CALIBRATOR_PATH)
+        return iso
+
+    def select_best_calibrator(self, raw_val_scores: np.ndarray, y_val: np.ndarray) -> Tuple[str, np.ndarray]:
+        """
+        Fits both Isotonic Regression and Temperature Scaling on validation scores,
+        then picks whichever yields lower Expected Calibration Error (ECE).
+        """
+        raw_arr = np.clip(np.asarray(raw_val_scores, dtype=np.float64), 1e-5, 1.0 - 1e-5)
+        y_arr = np.asarray(y_val, dtype=np.float64)
+
+        best_t = self.fit_temperature_scaling(raw_arr, y_arr)
+        temp_probs = self.apply_temperature_scaling(raw_arr, best_t)
+        temp_ece = self.calculate_ece(temp_probs, y_arr)
+
+        iso_model = self.fit_isotonic(raw_arr, y_arr)
+        iso_probs = np.clip(iso_model.predict(raw_arr), 0.0, 1.0)
+        iso_ece = self.calculate_ece(iso_probs, y_arr)
+
+        if iso_ece <= temp_ece:
+            return "isotonic_regression", iso_probs
+        # Prefer temperature scaling if lower ECE
+        self.isotonic_model = None
+        return f"temperature_scaling(T={best_t})", temp_probs
 
     @staticmethod
     def calculate_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> float:

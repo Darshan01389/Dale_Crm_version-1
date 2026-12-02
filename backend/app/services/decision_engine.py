@@ -98,6 +98,9 @@ class DecisionEngine:
         lead_dict = {
             "id": str(lead.id),
             "title": lead.title,
+            "email": lead.email,
+            "phone": lead.phone,
+            "lead_company_name": lead.lead_company_name,
             "status": lead.status,
             "source": lead.source,
             "source_platform": lead.source_platform,
@@ -115,6 +118,7 @@ class DecisionEngine:
 
         conversion_data = conversion_ml_service.predict_conversion_probability(lead_dict, db=db)
         conv_prob = conversion_data["conversion_probability"]
+        lead_quality = conversion_ml_service.calculate_lead_quality(lead_dict)
 
         # 4. Compute Dynamic Lead Priority (Model 3.B)
         priority_data = DynamicLeadPriorityEngine.calculate_priority(
@@ -248,6 +252,7 @@ class DecisionEngine:
             "lead_title": lead.title,
             "status": lead.status,
             "conversion_probability": conv_prob,
+            "lead_quality": lead_quality,
             "priority": priority_data,
             "intelligence": intelligence,
             "recommendations": recommendations,

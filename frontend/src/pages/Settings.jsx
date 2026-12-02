@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { useUser } from '../contexts/UserContext';
 
 import { useTheme } from '../contexts/ThemeContext';
+import DomainSchemaBuilder from '../components/DomainSchemaBuilder';
 
 
 
@@ -498,6 +499,8 @@ const Settings = () => {
 
         {tab === 'org' && (
 
+          <>
+
           <Section title="Organization Setup">
 
             <div style={{ marginBottom: 20 }}>
@@ -551,6 +554,12 @@ const Settings = () => {
             </div>
 
           </Section>
+
+          <div style={{ marginTop: 16 }}>
+            <DomainSchemaBuilder />
+          </div>
+
+          </>
 
         )}
 

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ActivityCreate(BaseModel):
-    activity_type: Literal["call", "email", "whatsapp", "note"]
+    activity_type: Literal["call", "email", "whatsapp", "note", "sms", "voice"]
     deal_id: UUID | None = None
     lead_id: UUID | None = None
     subject: str | None = Field(None, max_length=500)
